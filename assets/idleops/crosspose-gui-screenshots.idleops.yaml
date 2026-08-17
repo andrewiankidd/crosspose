@@ -3,8 +3,10 @@
 # Prerequisites: crosspose solution built, Docker/Podman running with test containers
 # Output: C:\git\crosspose\assets\screencaps\
 #
-# Usage (from IdleOps repo root):
-#   src/playbk/bin/Debug/net10.0/playbk.exe -i src/playbk/inputs/crosspose-gui-screenshots.idleops.yaml -o ./outputs
+# Usage (from this repo's root — the playbook lives here, not in IdleOps):
+#   <idleops>/playbk.exe -i assets/idleops/crosspose-gui-screenshots.idleops.yaml -o ./outputs
+# where <idleops> is either a local build (c:/git/idleops/src/playbk/bin/Debug/net10.0)
+# or an unpacked bundle from https://github.com/andrewiankidd/IdleOps/releases/tag/latest-main
 
 steps:
   # --- Ensure light mode before launch ---
