@@ -14,18 +14,6 @@ public sealed class DekomposeRuleSet
     [YamlMember(Alias = "match")]
     public string Match { get; set; } = "*";
 
-    /// <summary>
-    /// Optional profile name. Rule sets without a profile always apply; profiled ones apply only
-    /// when that profile is selected, and later rule sets override earlier infra of the same name.
-    /// </summary>
-    [YamlMember(Alias = "profile")]
-    public string? Profile { get; set; }
-
-    public static IReadOnlyList<DekomposeRuleSet> SelectProfile(IEnumerable<DekomposeRuleSet> rules, string? profile) =>
-        rules.Where(r => string.IsNullOrWhiteSpace(r.Profile)
-                      || string.Equals(r.Profile, profile, StringComparison.OrdinalIgnoreCase))
-             .ToList();
-
     [YamlMember(Alias = "infra")]
     public List<DekomposeInfraDefinition> Infrastructure { get; set; } = new();
 
@@ -101,14 +89,6 @@ public sealed class DekomposeInfraDefinition
 
     [YamlMember(Alias = "os")]
     public string? Os { get; set; }
-
-    /// <summary>
-    /// When set, the infra is provided outside the generated stack: no container is emitted and
-    /// <c>{{INFRA[name].HOSTNAME}}</c> resolves to this value (compose env placeholders such as
-    /// <c>${SQL_HOST}</c> are allowed).
-    /// </summary>
-    [YamlMember(Alias = "external-host")]
-    public string? ExternalHost { get; set; }
 
     [YamlIgnore]
     public List<string> Ports => PortsRaw

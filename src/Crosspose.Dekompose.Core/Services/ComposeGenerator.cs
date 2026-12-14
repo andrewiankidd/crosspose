@@ -1448,7 +1448,7 @@ public sealed class ComposeGenerator
                 }
                 var hasImage = !string.IsNullOrWhiteSpace(def.Image);
                 var hasBuild = def.Build is not null && def.Build.Count > 0;
-                if (!hasImage && !hasBuild && string.IsNullOrWhiteSpace(def.ExternalHost))
+                if (!hasImage && !hasBuild)
                 {
                     continue;
                 }
@@ -1775,7 +1775,7 @@ public sealed class ComposeGenerator
         public IReadOnlyCollection<string> GetInfraNamesForOs(bool isWindows)
         {
             return _infra.Values
-                .Where(context => !context.IsExternal && context.IsWindows == isWindows)
+                .Where(context => context.IsWindows == isWindows)
                 .Select(context => context.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -1785,7 +1785,7 @@ public sealed class ComposeGenerator
         {
             if (string.IsNullOrWhiteSpace(infraName)) return false;
             if (!_infra.TryGetValue(infraName, out var context)) return false;
-            return !context.IsExternal && context.IsWindows == serviceIsWindows;
+            return context.IsWindows == serviceIsWindows;
         }
 
         private static bool InfraNameAppearsInValue(string value, string infraName)
@@ -1826,12 +1826,11 @@ public sealed class ComposeGenerator
 
         private string? ResolveHostToken(InfraServiceContext context, string? targetOs)
         {
-            if (context.IsExternal) return context.ExternalHost;
             if (string.Equals(targetOs, "windows", StringComparison.OrdinalIgnoreCase) && !context.IsWindows)
             {
                 return NatGatewayPlaceholder;
             }
-            return context.ExternalHost ?? context.Name;
+            return context.Name;
         }
 
         public async Task EmitInfraAsync(string outputDirectory, string networkName, ISerializer serializer, CancellationToken cancellationToken)
@@ -1892,7 +1891,6 @@ public sealed class ComposeGenerator
             {
                 _runtimeContext = runtimeContext;
                 Name = definition.Name;
-                ExternalHost = string.IsNullOrWhiteSpace(definition.ExternalHost) ? null : definition.ExternalHost.Trim();
                 Image = definition.Image;
                 Command = definition.Command;
                 Environment = new Dictionary<string, string>(definition.Environment ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
@@ -1918,8 +1916,6 @@ public sealed class ComposeGenerator
             }
 
             public string Name { get; }
-            public string? ExternalHost { get; }
-            public bool IsExternal => ExternalHost is not null;
             public string Image { get; }
             public Dictionary<string, object?>? Build { get; }
             public string? Command { get; }
@@ -1966,7 +1962,6 @@ public sealed class ComposeGenerator
 
             public async Task EmitAsync(string outputDirectory, string networkName, ISerializer serializer, CancellationToken cancellationToken)
             {
-                if (IsExternal) return;
                 if (string.IsNullOrWhiteSpace(Image) && (Build is null || Build.Count == 0)) return;
 
                 var service = new Dictionary<string, object?>
