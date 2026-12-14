@@ -96,4 +96,99 @@ public class ComposeGeneratorPlatformTests : IDisposable
 
         Assert.Empty(summary.WindowsServices);
     }
+
+    private static string AppWithSqlEnv(string name, string os) => $$"""
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: {{name}}
+        spec:
+          selector:
+            matchLabels:
+              app: {{name}}
+          template:
+            metadata:
+              labels:
+                app: {{name}}
+            spec:
+              nodeSelector:
+                kubernetes.io/os: {{os}}
+              containers:
+              - name: {{name}}
+                image: {{name}}:latest
+                env:
+                - name: DB
+                  value: "Data Source=@@HOST@@;Initial Catalog=x"
+                ports:
+                - containerPort: 8080
+        """.Replace("@@HOST@@", "{{INFRA[MSSQL].HOSTNAME}}");
+
+    private static DekomposeRuleSet MssqlLinux() => new()
+    {
+        Match = "*",
+        Infrastructure = { new DekomposeInfraDefinition { Name = "mssql", Image = "mssql:test", Os = "linux", PortsRaw = { "1433:1433" } } }
+    };
+
+    private async Task<string> RunWithRules(string workloadYaml, params DekomposeRuleSet[] rules)
+    {
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, workloadYaml);
+        var outDir = Path.Combine(_tempDir, "out");
+        Directory.CreateDirectory(outDir);
+
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance)
+            .GenerateAsync(manifest, outDir, "test-net", true, false, rules, CancellationToken.None);
+        return outDir;
+    }
+
+    private static DekomposeInfraDefinition Mssql(string os, string image) =>
+        new() { Name = "mssql", Image = image, Os = os, PortsRaw = { "1433:1433" } };
+
+    private static DekomposeRuleSet MssqlBothOs() => new()
+    {
+        Match = "*",
+        Infrastructure = { Mssql("linux", "mssql:linux"), Mssql("windows", "mssql:windows") }
+    };
+
+    [Fact]
+    public async Task InfraVariants_WindowsWorkloadUsesWindowsVariant()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlBothOs());
+
+        var winInfra = Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml");
+        Assert.Single(winInfra);
+        Assert.Contains("mssql:windows", File.ReadAllText(winInfra[0]));
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+        var app = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("Data Source=mssql;", app);
+        Assert.Contains("depends_on", app);
+    }
+
+    [Fact]
+    public async Task InfraVariants_LinuxWorkloadUsesLinuxVariant()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "linux"), MssqlBothOs());
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+    }
+
+    [Fact]
+    public async Task InfraVariants_MixedWorkloadsGetBothVariants()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("winapp", "windows") + "\n---\n" + AppWithSqlEnv("linapp", "linux"), MssqlBothOs());
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+    }
+
+    [Fact]
+    public async Task SingleInfraDefinition_StillServesBothOsViaGateway()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlLinux());
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+        var app = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("NAT_GATEWAY_IP", app);
+    }
 }
