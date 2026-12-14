@@ -1367,6 +1367,9 @@ public sealed class ComposeGenerator
 
         private readonly ILogger _logger;
         private readonly Dictionary<string, InfraServiceContext> _infra;
+        // Names defined once per OS (e.g. a Linux and a Windows mssql); _infra holds the first as the primary.
+        private readonly Dictionary<string, List<InfraServiceContext>> _infraVariants;
+        private readonly HashSet<InfraServiceContext> _usedVariants;
         private readonly Dictionary<string, SecretEntry> _secrets;
         // Forward: listen port -> connect (high) port on NAT gateway (Windows → Linux)
         private readonly Dictionary<int, int> _portProxyPorts;
@@ -1381,6 +1384,8 @@ public sealed class ComposeGenerator
         {
             _logger = logger;
             _infra = new Dictionary<string, InfraServiceContext>(StringComparer.OrdinalIgnoreCase);
+            _infraVariants = new Dictionary<string, List<InfraServiceContext>>(StringComparer.OrdinalIgnoreCase);
+            _usedVariants = new HashSet<InfraServiceContext>();
             _secrets = new Dictionary<string, SecretEntry>(StringComparer.OrdinalIgnoreCase);
             _portProxyPorts = new Dictionary<int, int>();
             _reversePortProxyPorts = new Dictionary<int, int>();
@@ -1393,10 +1398,24 @@ public sealed class ComposeGenerator
         public bool IsWindowsWorkload(string workload) =>
             _windowsWorkloads.Any(pattern => workload.StartsWith(pattern, StringComparison.OrdinalIgnoreCase));
 
+        private IEnumerable<InfraServiceContext> AllInfra =>
+            _infra.Values.SelectMany(primary =>
+                _infraVariants.TryGetValue(primary.Name, out var variants) ? variants : new List<InfraServiceContext> { primary });
+
+        private InfraServiceContext? ResolveInfra(string name, bool preferWindows)
+        {
+            if (!_infra.TryGetValue(name, out var primary)) return null;
+            if (_infraVariants.TryGetValue(name, out var variants))
+            {
+                return variants.FirstOrDefault(v => v.IsWindows == preferWindows) ?? primary;
+            }
+            return primary;
+        }
+
         public IReadOnlyList<string> LocalServicePatterns => _localServicePatterns;
         public IReadOnlyList<(string From, string To)> UrlOverrides => _urlOverrides;
         public HashSet<string> InfraWithHealthcheck =>
-            _infra.Values.Where(i => i.Healthcheck is not null).Select(i => i.Name)
+            AllInfra.Where(i => i.Healthcheck is not null).Select(i => i.Name)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         public static RuleRuntimeContext Build(IReadOnlyList<DekomposeRuleSet> ruleSets, ILogger logger, Func<int> infraPortAllocator)
@@ -1452,7 +1471,25 @@ public sealed class ComposeGenerator
                 {
                     continue;
                 }
-                _infra[def.Name] = new InfraServiceContext(def, this, _infraPortAllocator);
+                var context = new InfraServiceContext(def, this, _infraPortAllocator);
+                if (_infra.TryGetValue(def.Name, out var existing) && existing.IsWindows != context.IsWindows)
+                {
+                    if (!_infraVariants.TryGetValue(def.Name, out var variants))
+                    {
+                        variants = new List<InfraServiceContext> { existing };
+                        _infraVariants[def.Name] = variants;
+                    }
+                    variants.RemoveAll(v => v.IsWindows == context.IsWindows);
+                    variants.Add(context);
+                    continue;
+                }
+
+                _infra[def.Name] = context;
+                if (_infraVariants.TryGetValue(def.Name, out var sameOs))
+                {
+                    sameOs.RemoveAll(v => v.IsWindows == context.IsWindows);
+                    sameOs.Add(context);
+                }
             }
         }
 
@@ -1774,7 +1811,7 @@ public sealed class ComposeGenerator
 
         public IReadOnlyCollection<string> GetInfraNamesForOs(bool isWindows)
         {
-            return _infra.Values
+            return AllInfra
                 .Where(context => context.IsWindows == isWindows)
                 .Select(context => context.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -1784,8 +1821,10 @@ public sealed class ComposeGenerator
         public bool IsInfraCompatible(string infraName, bool serviceIsWindows)
         {
             if (string.IsNullOrWhiteSpace(infraName)) return false;
-            if (!_infra.TryGetValue(infraName, out var context)) return false;
-            return context.IsWindows == serviceIsWindows;
+            var context = ResolveInfra(infraName, serviceIsWindows);
+            if (context is null || context.IsWindows != serviceIsWindows) return false;
+            _usedVariants.Add(context);
+            return true;
         }
 
         private static bool InfraNameAppearsInValue(string value, string infraName)
@@ -1798,7 +1837,8 @@ public sealed class ComposeGenerator
         private string ReplaceToken(Match match, string? targetOs)
         {
             var infraName = match.Groups["infra"].Value;
-            if (!_infra.TryGetValue(infraName, out var context))
+            var context = ResolveInfra(infraName, string.Equals(targetOs, "windows", StringComparison.OrdinalIgnoreCase));
+            if (context is null)
             {
                 _logger.LogWarning("Token references unknown infra '{Infra}'.", infraName);
                 return match.Value;
@@ -1835,8 +1875,10 @@ public sealed class ComposeGenerator
 
         public async Task EmitInfraAsync(string outputDirectory, string networkName, ISerializer serializer, CancellationToken cancellationToken)
         {
-            foreach (var infra in _infra.Values)
+            foreach (var infra in AllInfra)
             {
+                var hasVariants = _infraVariants.TryGetValue(infra.Name, out var variants) && variants.Count > 1;
+                if (hasVariants && !_usedVariants.Contains(infra)) continue;
                 await infra.EmitAsync(outputDirectory, networkName, serializer, cancellationToken);
             }
         }
