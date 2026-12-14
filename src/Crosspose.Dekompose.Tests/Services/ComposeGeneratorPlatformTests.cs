@@ -191,4 +191,30 @@ public class ComposeGeneratorPlatformTests : IDisposable
         var app = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
         Assert.Contains("NAT_GATEWAY_IP", app);
     }
+
+    [Fact]
+    public async Task InfraWithInlineDockerfile_IsEmittedAsRealDockerfile()
+    {
+        var rule = new DekomposeRuleSet
+        {
+            Match = "*",
+            Infrastructure =
+            {
+                new DekomposeInfraDefinition
+                {
+                    Name = "mssql",
+                    Os = "windows",
+                    Build = new Dictionary<string, object?> { ["context"] = ".", ["dockerfile_inline"] = "FROM scratch\nRUN echo hi\n" }
+                }
+            }
+        };
+
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), rule);
+
+        var compose = File.ReadAllText(Path.Combine(outDir, "docker-compose.mssql.windows.yml"));
+        Assert.DoesNotContain("dockerfile_inline", compose);
+        Assert.Contains("dockerfile: Dockerfile.mssql.windows", compose);
+        Assert.Equal("FROM scratch\nRUN echo hi\n", File.ReadAllText(Path.Combine(outDir, "Dockerfile.mssql.windows")).Replace("\r\n", "\n"));
+    }
 }
+
