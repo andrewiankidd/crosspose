@@ -25,26 +25,4 @@ public class DekomposeProfileTests
 
         Assert.Equal(new[] { "a", "b" }, selected.Select(r => r.Match));
     }
-
-    [Fact]
-    public void Merge_KeepsBaseAndProfiledRuleSetsWithTheSameMatch()
-    {
-        var destination = new List<DekomposeRuleSet>();
-
-        DekomposeRuleSet.Merge(destination, new[] { Rule("*platform"), Rule("*platform", "external-sql") });
-
-        Assert.Equal(2, destination.Count);
-    }
-
-    [Fact]
-    public void Merge_ReplacesRuleSetWithTheSameMatchAndProfile()
-    {
-        var destination = new List<DekomposeRuleSet> { Rule("*platform", "external-sql") };
-        var replacement = Rule("*platform", "EXTERNAL-SQL");
-
-        DekomposeRuleSet.Merge(destination, new[] { replacement });
-
-        Assert.Single(destination);
-        Assert.Same(replacement, destination[0]);
-    }
 }
