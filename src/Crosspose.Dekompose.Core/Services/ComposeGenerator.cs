@@ -2002,6 +2002,22 @@ public sealed class ComposeGenerator
                 return result;
             }
 
+            // The classic (Windows) builder ignores dockerfile_inline, so write it out as a real Dockerfile.
+            private async Task<Dictionary<string, object?>> MaterializeInlineDockerfileAsync(string outputDirectory, CancellationToken cancellationToken)
+            {
+                var build = new Dictionary<string, object?>(Build!, StringComparer.OrdinalIgnoreCase);
+                if (!build.TryGetValue("dockerfile_inline", out var inline) || string.IsNullOrWhiteSpace(inline?.ToString()))
+                {
+                    return build;
+                }
+
+                var fileName = $"Dockerfile.{SanitizeSegment(Name, "infra")}.{OsSegment}";
+                await File.WriteAllTextAsync(Path.Combine(outputDirectory, fileName), inline!.ToString()!, cancellationToken);
+                build.Remove("dockerfile_inline");
+                build["dockerfile"] = fileName;
+                return build;
+            }
+
             public async Task EmitAsync(string outputDirectory, string networkName, ISerializer serializer, CancellationToken cancellationToken)
             {
                 if (string.IsNullOrWhiteSpace(Image) && (Build is null || Build.Count == 0)) return;
@@ -2017,7 +2033,7 @@ public sealed class ComposeGenerator
                 }
                 if (Build is not null && Build.Count > 0)
                 {
-                    service["build"] = Build;
+                    service["build"] = await MaterializeInlineDockerfileAsync(outputDirectory, cancellationToken);
                 }
 
                 if (!string.IsNullOrWhiteSpace(Command)) service["command"] = Command;
