@@ -106,6 +106,20 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- `
 
 **Supplying external files:** The bundled files are defaults. You can always supply your own with `--values` and `--dekompose-config` regardless of whether the chart embeds a `crosspose/` directory. External files take precedence.
 
+## Profiles
+
+A chart can ship named profiles in `profiles/` so users pick a product instead of maintaining their own values files:
+
+- `profiles/profiles.yaml` - the dependency graph: `profiles.<name>.requires` lists the profiles a product needs (resolved transitively), and `deprecated.<name>` marks a retired profile with the reason shown to the user.
+- `profiles/values-none.yaml` - the all-off base, always applied first.
+- `profiles/values-<name>.yaml` - only that product's own flags; its dependencies come from the graph.
+
+```powershell
+dotnet run --project src/Crosspose.Dekompose.Cli -- --chart platform-9.2.620.tgz --profile erp --values my-values.yaml
+```
+
+`--profile` is repeatable or comma-separated. Values are layered `none`, resolved profiles (dependencies first), then `--values`, so your own values always win. The files are plain Helm values, so `helm template -f` works with them directly. `--profile` needs a local chart directory or `.tgz`; pull OCI charts first.
+
 ## Reference chart
 
 The [Cross-Platform Helm Chart Hello World](https://github.com/andrewiankidd/CrossPlatformHelmChartHelloWorld) is a minimal chart that implements this standard. It bundles `crosspose/values.yaml` and `crosspose/dekompose.yml` and is used as the Crosspose integration test target.
