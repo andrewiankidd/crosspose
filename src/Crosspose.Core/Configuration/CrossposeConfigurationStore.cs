@@ -266,34 +266,8 @@ public static class CrossposeConfigurationStore
         return dekomposeConfig ?? new DekomposeConfiguration();
     }
 
-    private static void MergeDekomposeRules(List<DekomposeRuleSet> destination, List<DekomposeRuleSet> incoming)
-    {
-        if (incoming is null || incoming.Count == 0)
-        {
-            return;
-        }
-
-        destination ??= new List<DekomposeRuleSet>();
-        foreach (var rule in incoming)
-        {
-            if (rule is null)
-            {
-                continue;
-            }
-
-            var match = string.IsNullOrWhiteSpace(rule.Match) ? "*" : rule.Match;
-            var index = destination.FindIndex(existing =>
-                string.Equals(existing.Match ?? "*", match, StringComparison.OrdinalIgnoreCase));
-            if (index >= 0)
-            {
-                destination[index] = rule;
-            }
-            else
-            {
-                destination.Add(rule);
-            }
-        }
-    }
+    private static void MergeDekomposeRules(List<DekomposeRuleSet> destination, List<DekomposeRuleSet> incoming) =>
+        DekomposeRuleSet.Merge(destination, incoming ?? new List<DekomposeRuleSet>());
 
     private static string LocateConfigPath()
     {
