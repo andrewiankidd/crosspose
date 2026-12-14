@@ -348,18 +348,8 @@ static ChartInfo? TryReadChartInfo(string chartPath)
         var chartYaml = Path.Combine(chartPath, "Chart.yaml");
         if (File.Exists(chartYaml))
         {
-            string? name = null;
-            string? version = null;
-            foreach (var line in File.ReadLines(chartYaml))
-            {
-                if (name is null && line.TrimStart().StartsWith("name:", StringComparison.OrdinalIgnoreCase))
-                    name = line.Split(':', 2)[1].Trim();
-                if (version is null && line.TrimStart().StartsWith("version:", StringComparison.OrdinalIgnoreCase))
-                    version = line.Split(':', 2)[1].Trim();
-                if (name is not null && version is not null) break;
-            }
-            if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(version))
-                return new ChartInfo(name, version);
+            if (ChartYamlReader.TryParse(File.ReadLines(chartYaml), out var dirName, out var dirVersion))
+                return new ChartInfo(dirName, dirVersion);
         }
 
         // .tgz file — read Chart.yaml from inside the archive first
@@ -379,17 +369,10 @@ static ChartInfo? TryReadChartInfo(string chartPath)
                     if (slashCount != 1 || !entryName.EndsWith("/Chart.yaml", StringComparison.OrdinalIgnoreCase))
                         continue;
                     using var reader = new StreamReader(entry.DataStream!);
-                    string? name = null;
-                    string? version = null;
-                    string? line;
-                    while ((line = reader.ReadLine()) != null)
-                    {
-                        if (name is null && line.TrimStart().StartsWith("name:", StringComparison.OrdinalIgnoreCase))
-                            name = line.Split(':', 2)[1].Trim();
-                        if (version is null && line.TrimStart().StartsWith("version:", StringComparison.OrdinalIgnoreCase))
-                            version = line.Split(':', 2)[1].Trim();
-                        if (name is not null && version is not null) break;
-                    }
+                    var chartLines = new List<string>();
+                    string? chartLine;
+                    while ((chartLine = reader.ReadLine()) != null) chartLines.Add(chartLine);
+                    ChartYamlReader.TryParse(chartLines, out var name, out var version);
                     if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(version))
                     {
                         // Record the tgz filename-derived name as an alias for rule matching.
