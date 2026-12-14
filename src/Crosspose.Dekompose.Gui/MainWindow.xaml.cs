@@ -910,6 +910,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var result = await _runner.RunAsync("dotnet", args);
             if (!string.IsNullOrWhiteSpace(result.StandardOutput)) AppendLog(result.StandardOutput);
             if (!string.IsNullOrWhiteSpace(result.StandardError)) AppendLog(result.StandardError);
+            if (result.ExitCode == 2 && ConfirmEnableWindows(result.StandardOutput))
+            {
+                result = await _runner.RunAsync("dotnet", args + " --enable-windows");
+                if (!string.IsNullOrWhiteSpace(result.StandardOutput)) AppendLog(result.StandardOutput);
+                if (!string.IsNullOrWhiteSpace(result.StandardError)) AppendLog(result.StandardError);
+            }
             StatusMessage = result.IsSuccess ? "Dekompose completed." : "Dekompose failed.";
             if (result.IsSuccess && autoClose)
             {
@@ -930,6 +936,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (tempValuesToClean is not null)
                 try { File.Delete(tempValuesToClean); } catch { /* best effort */ }
         }
+    }
+
+    private bool ConfirmEnableWindows(string cliOutput)
+    {
+        var detail = cliOutput?.Split('\n').FirstOrDefault(l => l.Contains("Windows workloads", StringComparison.OrdinalIgnoreCase))?.Trim()
+            ?? "This chart has Windows workloads, but Windows containers are disabled.";
+        var message = $"{detail}\n\nEnabling Windows containers requires Docker Desktop and the Windows containers feature, and may need a reboot. The choice is saved in crosspose.yml.\n\nEnable Windows containers?";
+        return System.Windows.MessageBox.Show(this, message, "Crosspose Dekompose", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     }
 
     private void OnRefreshReposClick(object sender, RoutedEventArgs e) => _ = InitializeHelmAsync();

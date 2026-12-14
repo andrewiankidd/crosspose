@@ -37,15 +37,20 @@ public sealed class HelmClient
         // Download to local tools folder
         var toolsDir = AppDataLocator.GetPreferredDirectory("helm");
         Directory.CreateDirectory(toolsDir);
-        var targetExe = Path.Combine(toolsDir, "helm.exe");
+        var isWindows = OperatingSystem.IsWindows();
+        var targetExe = Path.Combine(toolsDir, isWindows ? "helm.exe" : "helm");
         if (File.Exists(targetExe))
         {
             _helmPath = targetExe;
             return;
         }
 
-        var url = $"https://get.helm.sh/helm-{HelmVersion}-windows-amd64.zip";
-        var tmpZip = Path.Combine(Path.GetTempPath(), $"helm-{HelmVersion}.zip");
+        var platform = isWindows
+            ? "windows-amd64"
+            : OperatingSystem.IsMacOS() ? "darwin-" + HelmArch() : "linux-" + HelmArch();
+        var ext = isWindows ? "zip" : "tar.gz";
+        var url = $"https://get.helm.sh/helm-{HelmVersion}-{platform}.{ext}";
+        var tmpZip = Path.Combine(Path.GetTempPath(), $"helm-{HelmVersion}.{ext}");
         _logger.LogInformation("Downloading Helm {Version} from {Url}", HelmVersion, url);
         using (var resp = await Http.GetAsync(url, cancellationToken))
         {
@@ -55,11 +60,22 @@ public sealed class HelmClient
         }
 
         _logger.LogInformation("Extracting Helm to {Dir}", toolsDir);
-        ZipFile.ExtractToDirectory(tmpZip, toolsDir, overwriteFiles: true);
-        var extracted = Path.Combine(toolsDir, "windows-amd64", "helm.exe");
+        if (isWindows)
+        {
+            ZipFile.ExtractToDirectory(tmpZip, toolsDir, overwriteFiles: true);
+        }
+        else
+        {
+            await using var gz = new GZipStream(File.OpenRead(tmpZip), CompressionMode.Decompress);
+            await System.Formats.Tar.TarFile.ExtractToDirectoryAsync(gz, toolsDir, overwriteFiles: true, cancellationToken);
+        }
+
+        var extracted = Path.Combine(toolsDir, platform, isWindows ? "helm.exe" : "helm");
         if (File.Exists(extracted))
         {
             File.Copy(extracted, targetExe, overwrite: true);
+            if (!isWindows)
+                File.SetUnixFileMode(targetExe, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             _helmPath = targetExe;
         }
         else if (File.Exists(targetExe))
@@ -71,6 +87,9 @@ public sealed class HelmClient
             throw new FileNotFoundException("Helm download did not produce helm.exe");
         }
     }
+
+    private static string HelmArch() =>
+        System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "amd64";
 
     private string HelmCommand => _helmPath ?? "helm";
 

@@ -14,6 +14,7 @@ If a `.portable` file exists beside the executable, Crosspose switches to portab
 - `compose.gui.refresh-interval-seconds` - Refresh cadence for the main GUI views (defaults to 5 seconds).
 - `compose.gui.dark-mode` - `true` to persist dark mode preference in Crosspose.Gui (toggled via **View > Enable Dark/Light Mode**).
 - `compose.wsl.*` - Default distro/user/password that `Crosspose.Doctor.Core` uses for the dedicated WSL instance when no environment overrides exist.
+- `platforms` - Container platforms in use: `[linux]`, `[windows]` or `[linux, windows]`. New installs default to `[linux]`: Doctor skips the Docker/Windows-container checks and Crosspose never calls Docker. A file without the key is treated as both platforms. When Dekompose converts a chart with Windows workloads while Windows is disabled, it asks before adding `windows` (the CLI exits with code 2 unless `--enable-windows` is passed).
 - `offline-mode` - `true` to suppress connectivity-requiring Doctor checks (Azure CLI, ACR auth). Toggle via **Tools > Enable/Disable Offline Mode** in Crosspose.Gui.
 - `oci-registries` - Registry list maintained by `Crosspose.Core.Orchestration.OciRegistryStore`.
 - `doctor.additional-checks` - Doctor-specific additional check keys (`azure-cli`, `azure-acr-auth-win:<registry>`, `azure-acr-auth-lin:<registry>`, `port-proxy:<listenPort>:<connectPort>@<network>`, etc.) that should always be enabled.
@@ -43,6 +44,9 @@ compose:
     distro: crosspose-data
     user: crossposeuser
     password: crossposepassword
+
+# Container platforms in use (linux, windows)
+platforms: [linux]
 
 # Suppress connectivity-requiring Doctor checks (Azure CLI, ACR auth)
 offline-mode: false
