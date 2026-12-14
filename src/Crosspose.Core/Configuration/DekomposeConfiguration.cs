@@ -21,21 +21,6 @@ public sealed class DekomposeRuleSet
     [YamlMember(Alias = "profile")]
     public string? Profile { get; set; }
 
-    /// <summary>Adds incoming rule sets, replacing any existing one with the same match and profile.</summary>
-    public static void Merge(List<DekomposeRuleSet> destination, IEnumerable<DekomposeRuleSet> incoming)
-    {
-        foreach (var rule in incoming)
-        {
-            if (rule is null) continue;
-            var match = string.IsNullOrWhiteSpace(rule.Match) ? "*" : rule.Match;
-            var profile = string.IsNullOrWhiteSpace(rule.Profile) ? null : rule.Profile;
-            var index = destination.FindIndex(existing =>
-                string.Equals(existing.Match ?? "*", match, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(string.IsNullOrWhiteSpace(existing.Profile) ? null : existing.Profile, profile, StringComparison.OrdinalIgnoreCase));
-            if (index >= 0) destination[index] = rule; else destination.Add(rule);
-        }
-    }
-
     public static IReadOnlyList<DekomposeRuleSet> SelectProfile(IEnumerable<DekomposeRuleSet> rules, string? profile) =>
         rules.Where(r => string.IsNullOrWhiteSpace(r.Profile)
                       || string.Equals(r.Profile, profile, StringComparison.OrdinalIgnoreCase))
