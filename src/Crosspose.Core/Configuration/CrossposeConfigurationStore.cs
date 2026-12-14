@@ -24,6 +24,22 @@ public sealed class CrossposeConfiguration
 
     [YamlMember(Alias = "dekompose")]
     public DekomposeConfiguration Dekompose { get; set; } = new();
+
+    /// <summary>Container platforms in use. Null means the key is absent (an install that predates it).</summary>
+    [YamlMember(Alias = "platforms")]
+    public List<string>? Platforms { get; set; }
+
+    [YamlIgnore]
+    public ContainerPlatforms EffectivePlatforms => ContainerPlatformSettings.Resolve(Platforms);
+
+    public static CrossposeConfiguration CreateDefault() => new() { Platforms = new List<string> { "linux" } };
+
+    public void EnableWindows()
+    {
+        var platforms = Platforms ?? new List<string> { "linux" };
+        if (!platforms.Contains("windows", StringComparer.OrdinalIgnoreCase)) platforms.Add("windows");
+        Platforms = platforms;
+    }
 }
 
 public sealed class ComposeConfiguration
@@ -134,7 +150,7 @@ public static class CrossposeConfigurationStore
 
             if (cfg is null)
             {
-                cfg = new CrossposeConfiguration();
+                cfg = CrossposeConfiguration.CreateDefault();
                 Save(cfg);
             }
 

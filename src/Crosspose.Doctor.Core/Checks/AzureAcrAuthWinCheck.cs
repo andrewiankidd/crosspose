@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,6 +19,7 @@ public sealed class AzureAcrAuthWinCheck : ICheckFix
     public string Name => $"azure-acr-auth-win:{_registryName}";
     public string Description => $"Verifies Azure ACR auth (Windows/Docker) is available for {_registryName}.";
     public bool IsAdditional => true;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => $"azure-acr-auth-win:{_registryName}";
     public bool CanFix => true;
     public bool AutoFix => true;

@@ -43,6 +43,24 @@ public class CombinedContainerPlatformRunnerTests
     }
 
     [Fact]
+    public async Task DockerDisabled_ReturnsPodmanOnlyWithoutTouchingDocker()
+    {
+        var podman = new FakeContainerRunner("podman", new[]
+        {
+            new ContainerProcessInfo("podman", "p1", "svc", "img", "Up", "running", "", null, "lin")
+        });
+
+        var combined = new CombinedContainerPlatformRunner(null, podman);
+
+        var containers = await combined.GetContainersDetailedAsync();
+        Assert.Single(containers);
+        Assert.Equal("podman", containers[0].Platform);
+        Assert.Empty(await combined.GetImagesDetailedAsync());
+        Assert.Empty(await combined.GetVolumesDetailedAsync());
+        Assert.False(await combined.StartContainerAsync("docker:abc"));
+    }
+
+    [Fact]
     public async Task GetContainersDetailedAsync_BothEmpty_ReturnsEmpty()
     {
         var docker = new FakeContainerRunner("docker", Array.Empty<ContainerProcessInfo>());

@@ -7,7 +7,8 @@ public static class CheckCatalog
 {
     public static IReadOnlyList<ICheckFix> LoadAll(
         IEnumerable<string>? enabledAdditionalKeys = null,
-        bool offlineMode = false)
+        bool offlineMode = false,
+        ContainerPlatforms platforms = ContainerPlatforms.Both)
     {
         var enabled = new HashSet<string>(enabledAdditionalKeys ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var checks = new List<ICheckFix>
@@ -92,6 +93,7 @@ public static class CheckCatalog
         return checks
             .Where(c => !c.IsAdditional || enabled.Contains(c.AdditionalKey))
             .Where(c => !offlineMode || !c.RequiresConnectivity)
+            .Where(c => (c.Platforms & platforms) != ContainerPlatforms.None)
             .ToList();
     }
 }

@@ -5,6 +5,7 @@ public sealed class DoctorSettings
 {
     public List<string> AdditionalChecks { get; set; } = new();
     public bool OfflineMode { get; set; } = false;
+    public Crosspose.Core.Configuration.ContainerPlatforms Platforms { get; set; } = Crosspose.Core.Configuration.ContainerPlatforms.Both;
 
     public static DoctorSettings Load()
     {
@@ -13,6 +14,7 @@ public sealed class DoctorSettings
         {
             AdditionalChecks = config.Doctor.AdditionalChecks ?? new List<string>(),
             OfflineMode = config.OfflineMode,
+            Platforms = config.EffectivePlatforms,
         };
     }
 

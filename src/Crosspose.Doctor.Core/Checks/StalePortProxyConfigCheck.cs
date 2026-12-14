@@ -20,6 +20,7 @@ public sealed class StalePortProxyConfigCheck : ICheckFix
     public string Name => "stale-port-proxy-config";
     public string Description => "Removes port-proxy entries from crosspose.yml that are no longer referenced by any deployment on disk.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public bool AutoFix => true;

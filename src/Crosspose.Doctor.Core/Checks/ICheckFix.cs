@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -10,6 +11,9 @@ public interface ICheckFix
     bool IsAdditional { get; }
     string AdditionalKey { get; }
     bool CanFix { get; }
+
+    /// <summary>Platforms this check applies to; Windows-only checks are skipped when Windows containers are disabled.</summary>
+    ContainerPlatforms Platforms => ContainerPlatforms.Both;
 
     /// <summary>
     /// When true this check requires external network/cloud connectivity.

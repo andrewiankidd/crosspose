@@ -37,7 +37,7 @@ public sealed class ComposeGenerator
         _logger = logger;
     }
 
-    public async Task GenerateAsync(
+    public async Task<ConversionSummary> GenerateAsync(
         string manifestPath,
         string outputDirectory,
         string networkName,
@@ -50,7 +50,7 @@ public sealed class ComposeGenerator
         if (!documents.Any())
         {
             _logger.LogWarning("No Kubernetes resources found in manifest {Path}", manifestPath);
-            return;
+            return new ConversionSummary(Array.Empty<string>(), Array.Empty<string>());
         }
 
         var servicePortMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -221,8 +221,8 @@ public sealed class ComposeGenerator
                         !int.TryParse(parts[1], out var cp))
                         continue;
 
-                    // Forward: Linux services need NAT gateway proxies (Windows → Linux)
-                    if (_linuxServiceNames.Contains(svcName))
+                    // Forward: Linux services need NAT gateway proxies (Windows → Linux), but only when a Windows service exists to call them
+                    if (_windowsServiceNames.Count > 0 && _linuxServiceNames.Contains(svcName))
                         runtimeContext.RegisterPortProxyPorts(new[] { portSpec });
 
                     // Reverse: Windows services need WSL host proxies (Linux → Windows)
@@ -252,6 +252,9 @@ public sealed class ComposeGenerator
 
         await File.WriteAllTextAsync(reportPath, _serializer.Serialize(report), cancellationToken);
 
+        return new ConversionSummary(
+            _windowsServiceNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
+            _linuxServiceNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
 

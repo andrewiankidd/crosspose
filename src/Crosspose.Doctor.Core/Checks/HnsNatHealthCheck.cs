@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -46,6 +47,7 @@ public sealed class HnsNatHealthCheck : ICheckFix
     public string Name => "hns-nat-health";
     public string Description => "Verifies the Windows HNS nat network exists and Docker can attach containers to it. HNS issues cause error 0x32 when starting Windows containers.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 

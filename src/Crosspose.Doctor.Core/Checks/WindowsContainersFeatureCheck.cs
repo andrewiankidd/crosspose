@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,7 @@ public sealed class WindowsContainersFeatureCheck : ICheckFix
     public string Name => "windows-containers-feature";
     public string Description => "Ensures the Windows Containers and Hyper-V optional features are enabled (required for Windows containers mode).";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 

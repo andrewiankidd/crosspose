@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         if (settings.OfflineMode)
             OfflineBanner.Visibility = Visibility.Visible;
 
-        var checks = CheckCatalog.LoadAll(settings.AdditionalChecks, offlineMode: settings.OfflineMode);
+        var checks = CheckCatalog.LoadAll(settings.AdditionalChecks, offlineMode: settings.OfflineMode, platforms: settings.Platforms);
         foreach (var check in checks)
             _items.Add(new CheckViewModel(check));
 

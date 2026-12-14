@@ -18,9 +18,10 @@ if (LaunchedOutsideShell())
 using var loggerFactory = CrossposeLoggerFactory.Create(LogLevel.Information);
 var logger = loggerFactory.CreateLogger("crosspose");
 var processRunner = new ProcessRunner(loggerFactory.CreateLogger<ProcessRunner>());
+var platforms = Crosspose.Core.Configuration.CrossposeConfigurationStore.Load().EffectivePlatforms;
 var docker = new DockerContainerRunner(processRunner);
 var podman = new PodmanContainerRunner(processRunner, runInsideWsl: true, wslDistribution: CrossposeEnvironment.WslDistro);
-var combined = new CombinedContainerPlatformRunner(docker, podman);
+var combined = new CombinedContainerPlatformRunner(platforms.HasFlag(Crosspose.Core.Configuration.ContainerPlatforms.Windows) ? docker : null, podman);
 var helmClient = new HelmClient(processRunner, loggerFactory.CreateLogger<HelmClient>());
 var ociStore = new OciRegistryStore(loggerFactory.CreateLogger<OciRegistryStore>());
 var composeOrchestrator = new ComposeOrchestrator(docker, podman, loggerFactory);

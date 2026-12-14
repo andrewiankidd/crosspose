@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Doctor.Core;
 using Crosspose.Doctor.Core.Checks;
 
@@ -194,5 +195,52 @@ public class CheckCatalogTests
         // WSL checks before stale portproxy rules
         Assert.True(wslIdx < netModeIdx, "wsl should be checked before wsl-networking-mode");
         Assert.True(netModeIdx < staleProxyIdx, "wsl-networking-mode should be checked before stale-port-proxies");
+    }
+
+    private static readonly string[] WindowsOnlyChecks =
+    {
+        "docker-compose", "docker-users-group", "windows-containers-feature", "docker-helper-service",
+        "docker-running", "docker-windows-mode", "hns-nat-health", "orphaned-docker-networks",
+        "stale-port-proxy-config", "stale-port-proxies", "stale-firewall-rules", "wsl-to-windows-firewall"
+    };
+
+    [Fact]
+    public void LoadAll_LinuxOnly_ExcludesWindowsContainerChecks()
+    {
+        var checks = CheckCatalog.LoadAll(platforms: ContainerPlatforms.Linux);
+
+        foreach (var name in WindowsOnlyChecks)
+            Assert.DoesNotContain(checks, c => c.Name == name);
+    }
+
+    [Fact]
+    public void LoadAll_LinuxOnly_KeepsWslPodmanAndToolingChecks()
+    {
+        var checks = CheckCatalog.LoadAll(platforms: ContainerPlatforms.Linux);
+
+        Assert.Contains(checks, c => c.Name == "wsl");
+        Assert.Contains(checks, c => c.Name == "helm");
+        Assert.Contains(checks, c => c.Name.Contains("podman", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void LoadAll_Both_IncludesEveryWindowsOnlyCheck()
+    {
+        var checks = CheckCatalog.LoadAll(platforms: ContainerPlatforms.Both);
+
+        foreach (var name in WindowsOnlyChecks)
+            Assert.Contains(checks, c => c.Name == name);
+    }
+
+    [Fact]
+    public void LoadAll_LinuxOnly_DropsWindowsAcrAuthAndPortProxyAdditionals()
+    {
+        var checks = CheckCatalog.LoadAll(
+            new[] { "azure-acr-auth-win:r.azurecr.io", "azure-acr-auth-lin:r.azurecr.io", "port-proxy:8080:18080@net" },
+            platforms: ContainerPlatforms.Linux);
+
+        Assert.DoesNotContain(checks, c => c.Name.Contains("win", StringComparison.OrdinalIgnoreCase) && c.Name.Contains("acr", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(checks, c => c.Name.StartsWith("port-proxy-", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(checks, c => c.Name.Contains("acr", StringComparison.OrdinalIgnoreCase) && c.Name.Contains("lin", StringComparison.OrdinalIgnoreCase));
     }
 }

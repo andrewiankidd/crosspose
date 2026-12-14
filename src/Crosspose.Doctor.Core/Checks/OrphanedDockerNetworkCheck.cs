@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +17,7 @@ public sealed class OrphanedDockerNetworkCheck : ICheckFix
     public string Name => "orphaned-docker-networks";
     public string Description => "Detects Docker networks from previous Dekompose deployments that have no attached containers. Stale networks can cause HNS errors when creating new deployments.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public bool AutoFix => true;
