@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,7 @@ public sealed class DockerComposeCheck : ICheckFix
     public string Name => "docker-compose";
     public string Description => "Ensures Docker Desktop/Compose is installed to run generated workloads.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 

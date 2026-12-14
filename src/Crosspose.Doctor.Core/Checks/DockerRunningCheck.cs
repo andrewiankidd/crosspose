@@ -10,6 +10,7 @@ public sealed class DockerRunningCheck : ICheckFix
     public string Name => "docker-running";
     public string Description => "Verifies Docker engine is running and reachable.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public int CheckIntervalSeconds => 20;

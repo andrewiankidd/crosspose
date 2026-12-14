@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Crosspose.Core.Networking;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,7 @@ public sealed class WslToWindowsFirewallCheck : ICheckFix
     public string Name => "wsl-to-windows-firewall";
     public string Description => "Ensures WSL can reach Windows host ports (required for Linux→Windows container communication).";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public bool AutoFix => true;

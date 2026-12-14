@@ -32,6 +32,7 @@ public sealed class PortProxyCheck : ICheckFix
         ? $"Ensures Windows port proxy forwards {_listenPort} on the NAT gateway to localhost:{_connectPort} for Docker↔WSL2 container communication."
         : $"Ensures Windows port proxy exposes {_listenPort} to Docker Windows containers.";
     public bool IsAdditional => true;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => _additionalKey;
     public bool CanFix => true;
     public bool AutoFix => true;

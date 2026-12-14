@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using System.Globalization;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,7 @@ public sealed class StaleFirewallRuleCheck : ICheckFix
     public string Name => "stale-firewall-rules";
     public string Description => "Detects Crosspose firewall rules (port-proxy-*) that have no corresponding netsh portproxy entry. These accumulate when Docker's NAT adapter changes IP between deployments.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public bool AutoFix => true;

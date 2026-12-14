@@ -173,7 +173,7 @@ logger.LogInformation("Resolved {RuleCount} Dekompose rule sets for chart {Chart
     ruleSets.Count,
     chartInfo?.Name ?? "(unknown)");
 
-await composeGenerator.GenerateAsync(
+var summary = await composeGenerator.GenerateAsync(
     renderedManifestPath,
     targetOutputDirectory,
     networkName,
@@ -181,6 +181,32 @@ await composeGenerator.GenerateAsync(
     options.RemapServicePorts,
     ruleSets,
     CancellationToken.None);
+
+var platformConfig = CrossposeConfigurationStore.Load();
+var gate = PlatformGate.Check(platformConfig.EffectivePlatforms, summary.WindowsServices);
+if (!gate.Allowed)
+{
+    Console.WriteLine($"This chart has Windows workloads ({string.Join(", ", gate.WindowsWorkloads)}), but Windows containers are disabled in {CrossposeConfigurationStore.ConfigPath}.");
+    Console.WriteLine("Enabling them needs Docker Desktop, the Windows containers feature and possibly a reboot.");
+
+    var consent = options.EnableWindows;
+    if (!consent && !Console.IsInputRedirected)
+    {
+        Console.Write("Enable Windows containers now? [y/N] ");
+        consent = string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
+    }
+
+    if (!consent)
+    {
+        Console.WriteLine("Re-run with --enable-windows to enable them, or set 'platforms: [linux, windows]' in crosspose.yml.");
+        return 2;
+    }
+
+    platformConfig.EnableWindows();
+    CrossposeConfigurationStore.Save(platformConfig);
+    logger.LogInformation("Windows containers enabled in {Path}.", CrossposeConfigurationStore.ConfigPath);
+}
+
 logger.LogInformation("Scaffold complete. Review docker-compose files in {OutputDirectory}.", targetOutputDirectory);
 
 if (options.CompressOutput)
@@ -235,6 +261,7 @@ static void PrintUsage()
     Console.WriteLine("  --output <dir>       Output folder (default: ./dekompose-outputs).");
     Console.WriteLine("  --compress           Also write a zip of the generated output (default: off).");
     Console.WriteLine("  --infra              Scaffold supporting infrastructure (e.g. MSSQL) and update dependent env vars.");
+    Console.WriteLine("  --enable-windows     Consent to enabling Windows containers when the chart has Windows workloads (non-interactive).");
     Console.WriteLine("  --remap-ports        Remap in-cluster service URLs (service.default.svc) to localhost mappings.");
     Console.WriteLine("  --help               Show this help text.");
     Console.WriteLine("  --version, -v        Show version.");
@@ -275,6 +302,9 @@ static DekomposeOptions ParseArgs(string[] args)
             case "--infra":
             case "--estimate-infra":
                 result.IncludeInfraEstimates = true;
+                break;
+            case "--enable-windows":
+                result.EnableWindows = true;
                 break;
             case "--remap-ports":
                 result.RemapServicePorts = true;
@@ -436,6 +466,7 @@ internal sealed record DekomposeOptions
     public bool CompressOutput { get; set; }
     public bool IncludeInfraEstimates { get; set; }
     public bool RemapServicePorts { get; set; }
+    public bool EnableWindows { get; set; }
     public bool ShowHelp { get; set; }
     public bool ShowVersion { get; set; }
 }

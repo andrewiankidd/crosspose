@@ -13,6 +13,7 @@ public sealed class DockerWindowsModeCheck : ICheckFix
     public string Name => "docker-windows-mode";
     public string Description => "Verifies Docker Desktop is running Windows containers.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 

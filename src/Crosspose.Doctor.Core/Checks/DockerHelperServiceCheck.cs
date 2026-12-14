@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,7 @@ public sealed class DockerHelperServiceCheck : ICheckFix
     public string Name => "docker-helper-service";
     public string Description => "Ensures the Docker Desktop privileged helper service (com.docker.service) is running.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
     public bool AutoFix => true;

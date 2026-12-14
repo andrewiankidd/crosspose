@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using System.Globalization;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ public sealed class StalePortProxyCheck : ICheckFix
     public string Name => "stale-port-proxies";
     public string Description => "Detects netsh portproxy rules targeting high ports (40000–49999) in WSL2 that no longer have an active listener. These rules are left behind by previous Dekompose deployments.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 

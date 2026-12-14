@@ -4,16 +4,17 @@ using Crosspose.Core.Diagnostics;
 namespace Crosspose.Core.Orchestration;
 
 /// <summary>
-/// Aggregates results from multiple container platforms (docker + podman).
+/// Aggregates results from multiple container platforms (docker + podman). A null docker runner means
+/// Windows containers are disabled and docker is never invoked.
 /// </summary>
 public sealed class CombinedContainerPlatformRunner : IContainerPlatformRunner
 {
     private readonly IContainerPlatformRunner _docker;
     private readonly IContainerPlatformRunner _podman;
 
-    public CombinedContainerPlatformRunner(IContainerPlatformRunner docker, IContainerPlatformRunner podman)
+    public CombinedContainerPlatformRunner(IContainerPlatformRunner? docker, IContainerPlatformRunner podman)
     {
-        _docker = docker;
+        _docker = docker ?? DisabledRunner.Instance;
         _podman = podman;
     }
 
@@ -224,4 +225,32 @@ public sealed class CombinedContainerPlatformRunner : IContainerPlatformRunner
     }
 
     public sealed record ProjectContainerGroup(string Project, IReadOnlyList<ContainerProcessInfo> Containers);
+
+    private sealed class DisabledRunner : IContainerPlatformRunner
+    {
+        public static readonly DisabledRunner Instance = new();
+        private static readonly ProcessResult Empty = new(0, string.Empty, string.Empty);
+        private static PlatformCommandResult Ok() => new("docker", Empty);
+
+        public string BaseCommand => "docker-disabled";
+        public Task<ProcessResult> ExecAsync(IEnumerable<string> args, IReadOnlyDictionary<string, string>? environment = null, CancellationToken cancellationToken = default) => Task.FromResult(Empty);
+        public Task<PlatformCommandResult> GetContainersAsync(bool includeAll = true, CancellationToken cancellationToken = default) => Task.FromResult(Ok());
+        public Task<PlatformCommandResult> GetImagesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Ok());
+        public Task<PlatformCommandResult> GetVolumesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Ok());
+        public Task<IReadOnlyList<ContainerProcessInfo>> GetContainersDetailedAsync(bool includeAll = true, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ContainerProcessInfo>>(Array.Empty<ContainerProcessInfo>());
+        public Task<IReadOnlyList<ImageInfo>> GetImagesDetailedAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImageInfo>>(Array.Empty<ImageInfo>());
+        public Task<IReadOnlyList<VolumeInfo>> GetVolumesDetailedAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<VolumeInfo>>(Array.Empty<VolumeInfo>());
+        public Task<bool> StartContainerAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> StopContainerAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> RemoveContainerAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> LoginAsync(string registry, string username, string password, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> RemoveImageAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> RemoveVolumeAsync(string name, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> PruneImagesAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> PruneVolumesAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<ContainerInspectResult?> InspectContainerAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult<ContainerInspectResult?>(null);
+        public Task<ContainerStatsResult?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default) => Task.FromResult<ContainerStatsResult?>(null);
+        public Task<ProcessResult> ExecInContainerAsync(string id, string commandLine, CancellationToken cancellationToken = default) => Task.FromResult(new ProcessResult(-1, string.Empty, "Docker is disabled."));
+        public Task<ProcessResult> GetContainerLogsAsync(string id, int tail = 500, bool timestamps = false, CancellationToken cancellationToken = default) => Task.FromResult(new ProcessResult(-1, string.Empty, "Docker is disabled."));
+    }
 }

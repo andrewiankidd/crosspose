@@ -108,7 +108,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
         _dockerRunner = new DockerContainerRunner(processRunner);
         _podmanRunner = new PodmanContainerRunner(processRunner, runInsideWsl: true, wslDistribution: CrossposeEnvironment.WslDistro);
-        _combinedRunner = new CombinedContainerPlatformRunner(_dockerRunner, _podmanRunner);
+        _combinedRunner = new CombinedContainerPlatformRunner(Crosspose.Core.Configuration.CrossposeConfigurationStore.Load().EffectivePlatforms.HasFlag(Crosspose.Core.Configuration.ContainerPlatforms.Windows) ? _dockerRunner : null, _podmanRunner);
         _composeOrchestrator = new ComposeOrchestrator(_dockerRunner, _podmanRunner, _loggerFactory);
         _deploymentService = new DefinitionDeploymentService();
 

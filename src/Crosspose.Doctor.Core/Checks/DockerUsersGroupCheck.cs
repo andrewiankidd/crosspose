@@ -1,3 +1,4 @@
+using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,7 @@ public sealed class DockerUsersGroupCheck : ICheckFix
     public string Name => "docker-users-group";
     public string Description => "Ensures the current user is a member of the 'docker-users' local group.";
     public bool IsAdditional => false;
+    public ContainerPlatforms Platforms => ContainerPlatforms.Windows;
     public string AdditionalKey => string.Empty;
     public bool CanFix => true;
 
