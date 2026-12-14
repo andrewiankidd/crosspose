@@ -151,6 +151,24 @@ public class ComposeGeneratorPlatformTests : IDisposable
     };
 
     [Fact]
+    public async Task HostPorts_SkipPortsTheMachineCannotBind()
+    {
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, AppWithSqlEnv("app", "linux"));
+        var outDir = Path.Combine(_tempDir, "out");
+        Directory.CreateDirectory(outDir);
+
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance, port => port % 2 == 0)
+            .GenerateAsync(manifest, outDir, "test-net", true, false, [MssqlBothOs()], CancellationToken.None);
+
+        var ports = Directory.GetFiles(outDir, "docker-compose.*.yml")
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"- (\d+):\d+").Select(m => int.Parse(m.Groups[1].Value)))
+            .ToList();
+        Assert.NotEmpty(ports);
+        Assert.All(ports, port => Assert.Equal(0, port % 2));
+    }
+
+    [Fact]
     public async Task InfraVariants_WindowsWorkloadUsesWindowsVariant()
     {
         var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlBothOs());

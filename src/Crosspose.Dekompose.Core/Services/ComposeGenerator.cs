@@ -32,9 +32,28 @@ public sealed class ComposeGenerator
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull)
         .Build();
 
-    public ComposeGenerator(ILogger<ComposeGenerator> logger)
+    private readonly Func<int, bool> _isPortAvailable;
+
+    public ComposeGenerator(ILogger<ComposeGenerator> logger, Func<int, bool>? isPortAvailable = null)
     {
         _logger = logger;
+        _isPortAvailable = isPortAvailable ?? CanBindPort;
+    }
+
+    // Binding is the only reliable test: it also rejects Windows excluded ranges (Hyper-V/WinNAT) that netsh lists.
+    private static bool CanBindPort(int port)
+    {
+        try
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, port);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            return false;
+        }
     }
 
     public async Task<ConversionSummary> GenerateAsync(
@@ -1095,7 +1114,7 @@ public sealed class ComposeGenerator
         do
         {
             port = _rand.Next(min, max);
-        } while (!_usedPorts.Add(port));
+        } while (!_isPortAvailable(port) || !_usedPorts.Add(port));
         return port;
     }
 
@@ -1107,7 +1126,7 @@ public sealed class ComposeGenerator
         do
         {
             port = _rand.Next(min, max);
-        } while (!_usedInfraPorts.Add(port) || _usedPorts.Contains(port));
+        } while (!_isPortAvailable(port) || !_usedInfraPorts.Add(port) || _usedPorts.Contains(port));
         return port;
     }
 
