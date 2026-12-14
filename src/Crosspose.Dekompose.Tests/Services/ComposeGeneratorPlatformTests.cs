@@ -96,4 +96,92 @@ public class ComposeGeneratorPlatformTests : IDisposable
 
         Assert.Empty(summary.WindowsServices);
     }
+
+    private static string AppWithSqlEnv(string name, string os) => $$"""
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: {{name}}
+        spec:
+          selector:
+            matchLabels:
+              app: {{name}}
+          template:
+            metadata:
+              labels:
+                app: {{name}}
+            spec:
+              nodeSelector:
+                kubernetes.io/os: {{os}}
+              containers:
+              - name: {{name}}
+                image: {{name}}:latest
+                env:
+                - name: DB
+                  value: "Data Source=@@HOST@@;Initial Catalog=x"
+                ports:
+                - containerPort: 8080
+        """.Replace("@@HOST@@", "{{INFRA[MSSQL].HOSTNAME}}");
+
+    private static DekomposeRuleSet MssqlContainer() => new()
+    {
+        Match = "*",
+        Infrastructure = { new DekomposeInfraDefinition { Name = "mssql", Image = "mssql:test", Os = "linux", PortsRaw = { "1433:1433" } } }
+    };
+
+    private static DekomposeRuleSet MssqlExternal(string host) => new()
+    {
+        Match = "*",
+        Infrastructure = { new DekomposeInfraDefinition { Name = "mssql", ExternalHost = host } }
+    };
+
+    private async Task<string> RunWithRules(string workloadYaml, params DekomposeRuleSet[] rules)
+    {
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, workloadYaml);
+        var outDir = Path.Combine(_tempDir, "out");
+        Directory.CreateDirectory(outDir);
+
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance)
+            .GenerateAsync(manifest, outDir, "test-net", true, false, rules, CancellationToken.None);
+        return outDir;
+    }
+
+    [Fact]
+    public async Task ContainerInfra_IsEmittedAsComposeService()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "linux"), MssqlContainer());
+
+        Assert.NotEmpty(Directory.GetFiles(outDir, "docker-compose.mssql.*.yml"));
+    }
+
+    [Fact]
+    public async Task ExternalInfra_EmitsNoContainer_AndHostnameResolvesToExternalHost()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "linux"), MssqlExternal("sql.parity.test"));
+
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.*.yml"));
+        var appCompose = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("Data Source=sql.parity.test;", appCompose);
+        Assert.DoesNotContain("depends_on", appCompose);
+    }
+
+    [Fact]
+    public async Task ExternalInfra_OverridesEarlierContainerDefinitionOfSameName()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "linux"), MssqlContainer(), MssqlExternal("sql.parity.test"));
+
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.*.yml"));
+    }
+
+    [Fact]
+    public async Task ExternalInfra_OnWindowsWorkload_DoesNotUseNatGatewayPlaceholder()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlExternal("sql.parity.test"));
+
+        var appCompose = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("Data Source=sql.parity.test;", appCompose);
+        Assert.DoesNotContain("NAT_GATEWAY_IP", appCompose);
+    }
 }
+

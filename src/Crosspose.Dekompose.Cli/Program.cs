@@ -168,7 +168,7 @@ if (renderedManifestPath is null)
     return 1;
 }
 
-var ruleSets = CrossposeEnvironment.GetDekomposeRules(chartInfo?.Name, chartInfo?.TgzName);
+var ruleSets = DekomposeRuleSet.SelectProfile(CrossposeEnvironment.GetDekomposeRules(chartInfo?.Name, chartInfo?.TgzName), options.Profile);
 logger.LogInformation("Resolved {RuleCount} Dekompose rule sets for chart {ChartName}.",
     ruleSets.Count,
     chartInfo?.Name ?? "(unknown)");
@@ -261,6 +261,7 @@ static void PrintUsage()
     Console.WriteLine("  --output <dir>       Output folder (default: ./dekompose-outputs).");
     Console.WriteLine("  --compress           Also write a zip of the generated output (default: off).");
     Console.WriteLine("  --infra              Scaffold supporting infrastructure (e.g. MSSQL) and update dependent env vars.");
+    Console.WriteLine("  --profile <name>     Also apply rule sets tagged with this profile in dekompose.yml (e.g. external-sql).");
     Console.WriteLine("  --enable-windows     Consent to enabling Windows containers when the chart has Windows workloads (non-interactive).");
     Console.WriteLine("  --remap-ports        Remap in-cluster service URLs (service.default.svc) to localhost mappings.");
     Console.WriteLine("  --help               Show this help text.");
@@ -302,6 +303,9 @@ static DekomposeOptions ParseArgs(string[] args)
             case "--infra":
             case "--estimate-infra":
                 result.IncludeInfraEstimates = true;
+                break;
+            case "--profile":
+                result.Profile = RequireValue(queue, token);
                 break;
             case "--enable-windows":
                 result.EnableWindows = true;
@@ -467,6 +471,7 @@ internal sealed record DekomposeOptions
     public bool IncludeInfraEstimates { get; set; }
     public bool RemapServicePorts { get; set; }
     public bool EnableWindows { get; set; }
+    public string? Profile { get; set; }
     public bool ShowHelp { get; set; }
     public bool ShowVersion { get; set; }
 }
