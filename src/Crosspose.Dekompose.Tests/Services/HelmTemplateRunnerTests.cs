@@ -42,7 +42,7 @@ public class HelmTemplateRunnerTests
 
         try
         {
-            var result = await helm.RenderAsync(tempDir, null, tempDir, null, CancellationToken.None);
+            var result = await helm.RenderAsync(tempDir, [], tempDir, null, CancellationToken.None);
             // Should fail because there's no Chart.yaml in the temp dir
             Assert.False(result.Succeeded);
         }
