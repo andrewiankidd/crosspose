@@ -115,7 +115,7 @@ public sealed class ComposeOrchestrator
         var podmanResult = podmanTask?.Result;
 
         var portProxyFixRequired = false;
-        if (request.Action == ComposeAction.Up)
+        if (request.Action == ComposeAction.Up && NeedsCrossOsPortProxy(layout))
         {
             var applyResult = await PortProxyApplicator.TryApplyAsync(
                 _processRunner,
@@ -143,6 +143,9 @@ public sealed class ComposeOrchestrator
             PortProxyFixRequired = portProxyFixRequired
         };
     }
+
+    internal static bool NeedsCrossOsPortProxy(ComposeProjectLayout layout)
+        => layout.WindowsFiles.Count > 0 && layout.LinuxFiles.Count > 0;
 
     private async Task<PlatformCommandResult> RunComposeAsync(
         IContainerPlatformRunner runner,
