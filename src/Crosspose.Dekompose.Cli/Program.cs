@@ -170,7 +170,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
 
         try
         {
-            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, (string.IsNullOrWhiteSpace(options.ValuesPath) ? [] : [options.ValuesPath]).Concat(targetOsFiles)));
+            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, (string.IsNullOrWhiteSpace(options.ValuesPath) ? Array.Empty<string>() : new[] { options.ValuesPath }).Concat(targetOsFiles)));
         }
         catch (ProfileResolutionException ex)
         {
