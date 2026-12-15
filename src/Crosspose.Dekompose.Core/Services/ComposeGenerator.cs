@@ -186,6 +186,8 @@ public sealed class ComposeGenerator
 
         Directory.CreateDirectory(outputDirectory);
 
+        RewriteSameOsWindowsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
+
         foreach (var workloadKvp in byWorkload)
         {
             var workload = workloadKvp.Key;
@@ -1341,6 +1343,38 @@ public sealed class ComposeGenerator
 
     private sealed record ConvertedRecord(string Name, string Kind, string Workload, string Os, string ComposeFile, string ServiceName);
     private sealed record UnconvertedRecord(string Name, string Kind, string Reason);
+
+    /// <summary>
+    /// A Windows container cannot reach another Windows container through localhost or the NAT gateway and a
+    /// published host port (the request hairpins and hangs); on the shared compose network it must use the
+    /// target's service name and container port. Rewrites those URLs between Windows services.
+    /// </summary>
+    private static void RewriteSameOsWindowsUrls(IReadOnlyList<ComposeService> all)
+    {
+        var windows = all.Where(s => string.Equals(s.Os, "windows", StringComparison.OrdinalIgnoreCase)).ToList();
+        var targets = new Dictionary<string, (string Name, string ContainerPort)>();
+        foreach (var svc in windows)
+        {
+            foreach (var mapping in svc.Ports)
+            {
+                var parts = mapping.Split(':');
+                if (parts.Length == 2) targets[parts[0]] = (svc.Name, parts[1]);
+            }
+        }
+
+        if (targets.Count == 0) return;
+        var url = new Regex(@"(?<scheme>https?)://(?:localhost|\$\{NAT_GATEWAY_IP\}):(?<port>\d+)", RegexOptions.IgnoreCase);
+        foreach (var svc in windows)
+        {
+            foreach (var key in svc.Environment.Keys.ToList())
+            {
+                svc.Environment[key] = url.Replace(svc.Environment[key], m =>
+                    targets.TryGetValue(m.Groups["port"].Value, out var t)
+                        ? $"{m.Groups["scheme"].Value}://{t.Name}:{t.ContainerPort}"
+                        : m.Value);
+            }
+        }
+    }
 
     private sealed class ComposeService
     {
