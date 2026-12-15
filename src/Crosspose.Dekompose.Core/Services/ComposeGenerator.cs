@@ -882,14 +882,11 @@ public sealed class ComposeGenerator
                 foreach (var job in jobNames)
                     depMap[job] = new Dictionary<string, object?> { ["condition"] = "service_completed_successfully" };
             }
-            // All services (including other jobs) depend on init containers starting first.
-            // service_completed_successfully is not reliably honoured by podman-compose 1.x —
-            // use service_started like schema migration jobs; restart:on-failure on the main
-            // service handles retries if init hasn't finished populating the shared volume yet.
+            // All services (including other jobs) wait for init containers to finish populating shared volumes.
             if (!svc.IsInitContainer)
             {
                 foreach (var init in initContainerNames.Where(n => !depMap.ContainsKey(n)))
-                    depMap[init] = new Dictionary<string, object?> { ["condition"] = "service_started" };
+                    depMap[init] = new Dictionary<string, object?> { ["condition"] = "service_completed_successfully" };
             }
             // Infra dependencies use service_healthy when the infra service declares a healthcheck,
             // otherwise service_started. This relies on the healthcheck being correctly configured
