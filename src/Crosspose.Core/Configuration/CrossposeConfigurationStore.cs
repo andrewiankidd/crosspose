@@ -258,7 +258,8 @@ public static class CrossposeConfigurationStore
             {
                 var message =
                     $"Failed to load Dekompose configuration at '{dekomposeConfigPath}'. " +
-                    "Ensure the YAML is valid and includes a 'dekompose' section or dekompose-specific keys.";
+                    "Ensure the YAML is valid and includes a 'dekompose' section or dekompose-specific keys. " +
+                    ex.GetBaseException().Message;
                 throw new InvalidOperationException(message, ex);
             }
         }
