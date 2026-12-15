@@ -193,12 +193,11 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
-    public async Task SchemaJob_OnLinux_KeepsPodmanSafeStartedCondition()
+    public async Task SchemaJob_OnLinux_AppWaitsForItToComplete()
     {
         var outDir = await RunWithRules(AppWithSchemaJob("linux"));
         var compose = string.Concat(Directory.GetFiles(outDir, "docker-compose.*.linux.yml").Select(File.ReadAllText));
-        Assert.Contains("service_started", compose);
-        Assert.DoesNotContain("service_completed_successfully", compose);
+        Assert.Contains("service_completed_successfully", compose);
     }
 
     [Fact]
