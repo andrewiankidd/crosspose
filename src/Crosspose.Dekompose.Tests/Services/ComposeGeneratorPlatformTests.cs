@@ -270,6 +270,22 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task WindowsLoopbackEnv_IsRewrittenToTheNatGatewayUnlessTheRuleKeepsIt()
+    {
+        var yaml = AppWithSqlEnv("app", "windows").Replace("        ports:", "        - name: FEATURE_FLAG_ACCESS_KEY\n          value: localhost\n        ports:");
+
+        var rewritten = string.Concat(Directory.GetFiles(await RunWithRules(yaml, MssqlLinux()), "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.DoesNotContain("FEATURE_FLAG_ACCESS_KEY: localhost", rewritten);
+
+        Directory.Delete(Path.Combine(_tempDir, "out"), recursive: true);
+        var keep = MssqlLinux();
+        keep.KeepLoopbackEnv.Add("FEATURE_FLAG_ACCESS_KEY");
+        var kept = string.Concat(Directory.GetFiles(await RunWithRules(yaml, keep), "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("FEATURE_FLAG_ACCESS_KEY: localhost", kept);
+        Assert.Contains("NAT_GATEWAY_IP", kept);
+    }
+
+    [Fact]
     public async Task InfraWithInlineDockerfile_IsEmittedAsRealDockerfile()
     {
         var rule = new DekomposeRuleSet
