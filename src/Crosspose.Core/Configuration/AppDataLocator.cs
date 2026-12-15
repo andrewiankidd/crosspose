@@ -41,10 +41,12 @@ public static class AppDataLocator
     public static string LocalPath => LocalRoot;
     public static bool IsPortableMode => IsPortable;
 
-    [SupportedOSPlatform("windows")]
     private static readonly bool IsElevated =
-        new WindowsPrincipal(WindowsIdentity.GetCurrent())
-            .IsInRole(WindowsBuiltInRole.Administrator);
+        OperatingSystem.IsWindows() && IsWindowsAdministrator();
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsWindowsAdministrator() =>
+        new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
     [SupportedOSPlatform("windows")]
     public static bool IsRunningElevated => IsElevated;
