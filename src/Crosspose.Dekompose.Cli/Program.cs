@@ -158,7 +158,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
         valuesFiles.Add(options.ValuesPath);
     }
 
-    var helmResult = await helm.RenderAsync(options.ChartPath, valuesFiles, targetOutputDirectory, options.ChartVersion, CancellationToken.None);
+    var helmResult = await helm.RenderAsync(options.ChartPath, valuesFiles, targetOutputDirectory, options.ChartVersion, CancellationToken.None, options.SetValues);
     if (!helmResult.Succeeded)
     {
         logger.LogError("Helm templating failed; exiting early.");
@@ -281,6 +281,7 @@ static void PrintUsage()
     Console.WriteLine("  --chart <path>       Helm chart directory to template (uses `helm template`).");
     Console.WriteLine("  --chart-version <v>  Optional chart version passed to helm.");
     Console.WriteLine("  --values <file>      Optional values.yaml passed to helm.");
+    Console.WriteLine("  --set <key=value>    Inline helm value override (repeatable); applied after profiles and --values.");
     Console.WriteLine("  --profile <name>     Enable a product and its dependencies from the chart's profiles/ (repeatable or comma-separated); layered before --values.");
     Console.WriteLine("  --dekompose-config <file>  Optional dekompose.yml to merge into crosspose.yml before render.");
     Console.WriteLine("  --manifest <file>    Use an already-rendered manifest instead of running helm.");
@@ -311,6 +312,9 @@ static DekomposeOptions ParseArgs(string[] args)
                 break;
             case "--values":
                 result.ValuesPath = RequireValue(queue, token);
+                break;
+            case "--set":
+                result.SetValues.Add(RequireValue(queue, token));
                 break;
             case "--profile":
                 result.Profiles.AddRange(RequireValue(queue, token).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -473,6 +477,7 @@ internal sealed record DekomposeOptions
     public string? ChartVersion { get; set; }
     public string? ValuesPath { get; set; }
     public List<string> Profiles { get; } = new();
+    public List<string> SetValues { get; } = new();
     public string? DekomposeConfigPath { get; set; }
     public string? ManifestPath { get; set; }
     public string? OutputDirectory { get; set; }
