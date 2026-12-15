@@ -187,6 +187,7 @@ public sealed class ComposeOrchestrator
             args.Add("up");
             args.Add("--force-recreate");
             args.Add("-d");
+            args.Add("--no-start");
         }
         else
         {
@@ -194,6 +195,8 @@ public sealed class ComposeOrchestrator
             if (request.Detached && request.Action == ComposeAction.Up)
             {
                 args.Add("-d");
+                // podman-compose ignores depends_on conditions; the start gate below starts containers once their dependencies are ready.
+                if (platform == ComposePlatform.Podman) args.Add("--no-start");
             }
         }
 
@@ -219,9 +222,11 @@ public sealed class ComposeOrchestrator
         if (platform == ComposePlatform.Podman && (request.Action == ComposeAction.Up || podmanForceRecreate))
         {
             using var hcCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var hcTask = RunPodmanHealthcheckDriverAsync(hcCts.Token);
-            var composeResult = await runner.ExecAsync(args, env, cancellationToken).ConfigureAwait(false);
-            hcCts.CancelAfter(TimeSpan.FromSeconds(60));
+            var composeTask = runner.ExecAsync(args, env, cancellationToken);
+            var dependencies = LoadDependencies(files);
+            var hcTask = RunPodmanHealthcheckDriverAsync(dependencies, composeTask, hcCts.Token);
+            var composeResult = await composeTask.ConfigureAwait(false);
+            hcCts.CancelAfter(TimeSpan.FromMinutes(15));
             try { await hcTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
             return new PlatformCommandResult("podman", composeResult);
         }
@@ -391,7 +396,22 @@ public sealed class ComposeOrchestrator
     /// `podman healthcheck run` for each. Runs concurrently with `podman-compose up`
     /// to ensure service_healthy depends_on conditions are met without requiring systemd.
     /// </summary>
-    private async Task RunPodmanHealthcheckDriverAsync(CancellationToken cancellationToken)
+    private static IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> LoadDependencies(IReadOnlyList<ComposeFileEntry> files)
+    {
+        try
+        {
+            return PodmanStartGate.ParseDependencies(files.Select(f => System.IO.File.ReadAllText(f.FullPath)));
+        }
+        catch
+        {
+            return new Dictionary<string, IReadOnlyList<ServiceDependency>>();
+        }
+    }
+
+    private async Task RunPodmanHealthcheckDriverAsync(
+        IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> dependencies,
+        Task composeTask,
+        CancellationToken cancellationToken)
     {
         var wsl = new WslRunner(_processRunner);
         var distro = Configuration.CrossposeEnvironment.WslDistro;
@@ -406,22 +426,27 @@ public sealed class ComposeOrchestrator
                 // service_healthy before starting even the dependency — deadlocking with itself.
                 // Work around this by starting any Created containers so they can actually run
                 // and have their healthchecks executed.
-                var createdResult = await wsl.ExecAsync(
-                    ["-d", distro, "--", "podman", "ps", "-a", "--filter", "status=created", "--format", "{{.Names}}"],
+                var allResult = await wsl.ExecAsync(
+                    ["-d", distro, "--", "podman", "ps", "-a", "--format", "json"],
                     cancellationToken: cancellationToken).ConfigureAwait(false);
 
-                if (createdResult.IsSuccess)
+                var anyCreated = false;
+                if (allResult.IsSuccess)
                 {
-                    foreach (var name in SplitNames(createdResult.StandardOutput))
+                    var containers = PodmanStartGate.ParseContainers(allResult.StandardOutput);
+                    foreach (var created in containers.Where(c => c.State is "created" or "configured"))
                     {
-                        _logger.LogInformation("Starting Created podman container {Container}", name);
+                        anyCreated = true;
+                        if (!PodmanStartGate.CanStart(created.Service, dependencies, containers)) continue;
+
+                        _logger.LogInformation("Starting Created podman container {Container}", created.Name);
                         var startResult = await wsl.ExecAsync(
-                            ["-d", distro, "--", "podman", "start", name],
+                            ["-d", distro, "--", "podman", "start", created.Name],
                             cancellationToken: cancellationToken).ConfigureAwait(false);
                         if (!startResult.IsSuccess)
                         {
                             _logger.LogWarning("Failed to start container {Container}: {Error}",
-                                name,
+                                created.Name,
                                 string.IsNullOrWhiteSpace(startResult.StandardError)
                                     ? startResult.StandardOutput
                                     : startResult.StandardError);
@@ -444,6 +469,8 @@ public sealed class ComposeOrchestrator
                             cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
                 }
+
+                if (composeTask.IsCompleted && !anyCreated) break;
             }
             catch (OperationCanceledException) { break; }
             catch { /* best effort — don't interrupt compose up */ }
