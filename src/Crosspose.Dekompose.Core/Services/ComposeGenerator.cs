@@ -876,13 +876,14 @@ public sealed class ComposeGenerator
 
             var depMap = new Dictionary<string, object?>();
             // Non-job services depend on job services (schema migrations etc.) in the same file.
-            // service_completed_successfully is not reliably honoured by podman-compose 1.x — it can
+            // service_completed_successfully is honoured by docker (Windows files) but not reliably by podman-compose 1.x — it can
             // leave dependents stuck in "created" forever. Use service_started + restart:on-failure
             // on the app service to recover if the job hasn't finished yet.
             if (!svc.IsJob)
             {
+                var jobCondition = isWindows ? "service_completed_successfully" : "service_started";
                 foreach (var job in jobNames)
-                    depMap[job] = new Dictionary<string, object?> { ["condition"] = "service_started" };
+                    depMap[job] = new Dictionary<string, object?> { ["condition"] = jobCondition };
             }
             // All services (including other jobs) depend on init containers starting first.
             // service_completed_successfully is not reliably honoured by podman-compose 1.x —

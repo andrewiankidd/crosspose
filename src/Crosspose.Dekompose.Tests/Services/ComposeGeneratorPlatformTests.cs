@@ -150,6 +150,57 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Infrastructure = { Mssql("linux", "mssql:linux"), Mssql("windows", "mssql:windows") }
     };
 
+    private static string AppWithSchemaJob(string os) => $$"""
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: app
+        spec:
+          selector:
+            matchLabels:
+              app: app
+          template:
+            metadata:
+              labels:
+                app: app
+            spec:
+              nodeSelector:
+                kubernetes.io/os: {{os}}
+              containers:
+              - name: app
+                image: app:latest
+        ---
+        apiVersion: batch/v1
+        kind: Job
+        metadata:
+          name: app-db-schema
+        spec:
+          template:
+            spec:
+              nodeSelector:
+                kubernetes.io/os: {{os}}
+              containers:
+              - name: schema
+                image: schema:latest
+        """;
+
+    [Fact]
+    public async Task SchemaJob_OnWindows_AppWaitsForItToComplete()
+    {
+        var outDir = await RunWithRules(AppWithSchemaJob("windows"));
+        var compose = string.Concat(Directory.GetFiles(outDir, "docker-compose.*.windows.yml").Select(File.ReadAllText));
+        Assert.Contains("service_completed_successfully", compose);
+    }
+
+    [Fact]
+    public async Task SchemaJob_OnLinux_KeepsPodmanSafeStartedCondition()
+    {
+        var outDir = await RunWithRules(AppWithSchemaJob("linux"));
+        var compose = string.Concat(Directory.GetFiles(outDir, "docker-compose.*.linux.yml").Select(File.ReadAllText));
+        Assert.Contains("service_started", compose);
+        Assert.DoesNotContain("service_completed_successfully", compose);
+    }
+
     [Fact]
     public async Task HostPorts_SkipPortsTheMachineCannotBind()
     {
