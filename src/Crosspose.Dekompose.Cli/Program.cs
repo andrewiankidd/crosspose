@@ -170,7 +170,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
 
         try
         {
-            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, targetOsFiles.Concat(string.IsNullOrWhiteSpace(options.ValuesPath) ? [] : [options.ValuesPath])));
+            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, (string.IsNullOrWhiteSpace(options.ValuesPath) ? [] : [options.ValuesPath]).Concat(targetOsFiles)));
         }
         catch (ProfileResolutionException ex)
         {
@@ -180,11 +180,12 @@ if (renderedManifestPath is null && options.ChartPath is not null)
     }
     else
     {
-        valuesFiles.AddRange(targetOsFiles);
         if (!string.IsNullOrWhiteSpace(options.ValuesPath))
         {
             valuesFiles.Add(options.ValuesPath);
         }
+
+        valuesFiles.AddRange(targetOsFiles);
     }
 
     var helmResult = await helm.RenderAsync(options.ChartPath, valuesFiles, targetOutputDirectory, options.ChartVersion, CancellationToken.None, options.SetValues);

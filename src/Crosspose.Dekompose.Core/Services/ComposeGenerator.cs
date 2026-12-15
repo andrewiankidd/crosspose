@@ -524,7 +524,7 @@ public sealed class ComposeGenerator
 
             if (resolved is not null)
             {
-                env[name!] = RewriteLoopbackHosts(resolved, os);
+                env[name!] = runtimeContext.KeepsLoopback(name!) ? resolved : RewriteLoopbackHosts(resolved, os);
             }
         }
 
@@ -1390,6 +1390,7 @@ public sealed class ComposeGenerator
         // Reverse: listen port -> connect (high) port on WSL host interface (Linux → Windows)
         private readonly Dictionary<int, int> _reversePortProxyPorts;
         private readonly HashSet<string> _windowsWorkloads;
+        private readonly HashSet<string> _keepLoopbackEnv = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
@@ -1408,6 +1409,8 @@ public sealed class ComposeGenerator
             _urlOverrides = new List<(string, string)>();
             _infraPortAllocator = infraPortAllocator;
         }
+
+        public bool KeepsLoopback(string envName) => _keepLoopbackEnv.Contains(envName);
 
         public bool IsWindowsWorkload(string workload) =>
             _windowsWorkloads.Any(pattern => workload.StartsWith(pattern, StringComparison.OrdinalIgnoreCase));
@@ -1445,6 +1448,9 @@ public sealed class ComposeGenerator
                     rule.SecretKeyRefs?.Count ?? 0);
                 context.AddInfrastructure(rule.Infrastructure);
                 context.AddSecrets(rule.SecretKeyRefs);
+                foreach (var keep in rule.KeepLoopbackEnv)
+                    context._keepLoopbackEnv.Add(keep);
+
                 if (rule.WindowsWorkloads is { Count: > 0 })
                 {
                     foreach (var w in rule.WindowsWorkloads)

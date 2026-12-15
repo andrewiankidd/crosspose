@@ -29,6 +29,13 @@ public sealed class DekomposeRuleSet
     public List<string> WindowsWorkloads { get; set; } = new();
 
     /// <summary>
+    /// Env var names whose localhost / 127.0.0.1 / host.docker.internal value is a literal, not a host to reach,
+    /// so it must not be rewritten to the NAT gateway on Windows (for example a Split.io localhost-mode key).
+    /// </summary>
+    [YamlMember(Alias = "keep-loopback-env")]
+    public List<string> KeepLoopbackEnv { get; set; } = new();
+
+    /// <summary>
     /// Glob patterns matching service hostnames that should be rewritten when --remap-ports
     /// is active. Supports a single <c>*</c> wildcard in the subdomain portion.
     /// Example: <c>local-*.example.com</c> matches <c>local-dev-svc-core.example.com</c>.
@@ -48,7 +55,7 @@ public sealed class DekomposeRuleSet
 
     /// <summary>
     /// Variants the chart offers when a single OS is targeted with --target-os, keyed by linux or windows.
-    /// Each variant is a Helm values overlay applied after the profiles and before the caller's own values.
+    /// Each variant is a Helm values overlay applied after the profiles and the caller's own values, so what a variant sets wins.
     /// </summary>
     [YamlMember(Alias = "target-os")]
     public Dictionary<string, DekomposeTargetOs> TargetOs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
