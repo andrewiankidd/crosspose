@@ -1,0 +1,55 @@
+using Crosspose.Core.Configuration;
+using Crosspose.Dekompose.Core.Services;
+
+namespace Crosspose.Dekompose.Tests.Services;
+
+public class TargetOsVariantsTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "crosspose-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private static DekomposeRuleSet WithLinuxVariant() => new()
+    {
+        TargetOs = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["linux"] = new DekomposeTargetOs
+            {
+                Values = new() { ["erp"] = new Dictionary<object, object> { ["reports"] = new Dictionary<object, object> { ["enabled"] = true } } }
+            }
+        }
+    };
+
+    [Fact]
+    public void WriteValuesFiles_WritesTheOverlayForTheTargetedOs()
+    {
+        var files = TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "linux", _root);
+
+        var text = File.ReadAllText(Assert.Single(files));
+        Assert.Contains("reports:", text);
+        Assert.Contains("enabled: true", text);
+    }
+
+    [Fact]
+    public void WriteValuesFiles_RefusesAnOsTheChartOffersNoVariantFor()
+    {
+        var ex = Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "windows", _root));
+
+        Assert.Contains("no windows variant", ex.Message);
+    }
+
+    [Fact]
+    public void WriteValuesFiles_RefusesAChartWithNoRules()
+    {
+        Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([], "linux", _root));
+    }
+
+    [Fact]
+    public void WriteValuesFiles_RejectsAnUnknownOs()
+    {
+        Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "macos", _root));
+    }
+}

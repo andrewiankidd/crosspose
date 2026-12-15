@@ -130,10 +130,35 @@ if (string.Equals(targetOutputDirectory, baseOutputDirectory, StringComparison.O
     Directory.CreateDirectory(targetOutputDirectory);
 }
 
+var ruleSets = CrossposeEnvironment.GetDekomposeRules(chartInfo?.Name, chartInfo?.TgzName);
+logger.LogInformation("Resolved {RuleCount} Dekompose rule sets for chart {ChartName}.",
+    ruleSets.Count,
+    chartInfo?.Name ?? "(unknown)");
+
+if (options.TargetOs is not null && options.ChartPath is null)
+{
+    logger.LogError("--target-os needs --chart; a pre-rendered --manifest cannot be switched to another OS variant.");
+    return 1;
+}
+
 if (renderedManifestPath is null && options.ChartPath is not null)
 {
     logger.LogInformation("Templating Helm chart from {ChartPath}", options.ChartPath);
     var valuesFiles = new List<string>();
+    IReadOnlyList<string> targetOsFiles = [];
+    if (options.TargetOs is not null)
+    {
+        try
+        {
+            targetOsFiles = TargetOsVariants.WriteValuesFiles(ruleSets, options.TargetOs, Path.Combine(targetOutputDirectory, "_target-os"));
+        }
+        catch (TargetOsException ex)
+        {
+            logger.LogError("{Message}", ex.Message);
+            return 1;
+        }
+    }
+
     if (options.Profiles.Count > 0)
     {
         var profilesDir = Path.Combine(targetOutputDirectory, "_profiles");
@@ -145,7 +170,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
 
         try
         {
-            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, string.IsNullOrWhiteSpace(options.ValuesPath) ? [] : [options.ValuesPath]));
+            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, targetOsFiles.Concat(string.IsNullOrWhiteSpace(options.ValuesPath) ? [] : [options.ValuesPath])));
         }
         catch (ProfileResolutionException ex)
         {
@@ -153,9 +178,13 @@ if (renderedManifestPath is null && options.ChartPath is not null)
             return 1;
         }
     }
-    else if (!string.IsNullOrWhiteSpace(options.ValuesPath))
+    else
     {
-        valuesFiles.Add(options.ValuesPath);
+        valuesFiles.AddRange(targetOsFiles);
+        if (!string.IsNullOrWhiteSpace(options.ValuesPath))
+        {
+            valuesFiles.Add(options.ValuesPath);
+        }
     }
 
     var helmResult = await helm.RenderAsync(options.ChartPath, valuesFiles, targetOutputDirectory, options.ChartVersion, CancellationToken.None, options.SetValues);
@@ -192,11 +221,6 @@ if (renderedManifestPath is null)
     PrintUsage();
     return 1;
 }
-
-var ruleSets = CrossposeEnvironment.GetDekomposeRules(chartInfo?.Name, chartInfo?.TgzName);
-logger.LogInformation("Resolved {RuleCount} Dekompose rule sets for chart {ChartName}.",
-    ruleSets.Count,
-    chartInfo?.Name ?? "(unknown)");
 
 var summary = await composeGenerator.GenerateAsync(
     renderedManifestPath,
@@ -283,6 +307,7 @@ static void PrintUsage()
     Console.WriteLine("  --values <file>      Optional values.yaml passed to helm.");
     Console.WriteLine("  --set <key=value>    Inline helm value override (repeatable); applied after profiles and --values.");
     Console.WriteLine("  --profile <name>     Enable a product and its dependencies from the chart's profiles/ (repeatable or comma-separated); layered before --values.");
+    Console.WriteLine("  --target-os <linux|windows>  Target one OS using the variant the chart's dekompose.yml offers under target-os; omit to translate the chart as it is.");
     Console.WriteLine("  --dekompose-config <file>  Optional dekompose.yml to merge into crosspose.yml before render.");
     Console.WriteLine("  --manifest <file>    Use an already-rendered manifest instead of running helm.");
     Console.WriteLine("  --output <dir>       Output folder (default: ./dekompose-outputs).");
@@ -315,6 +340,9 @@ static DekomposeOptions ParseArgs(string[] args)
                 break;
             case "--set":
                 result.SetValues.Add(RequireValue(queue, token));
+                break;
+            case "--target-os":
+                result.TargetOs = RequireValue(queue, token).Trim().ToLowerInvariant();
                 break;
             case "--profile":
                 result.Profiles.AddRange(RequireValue(queue, token).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -479,6 +507,7 @@ internal sealed record DekomposeOptions
     public List<string> Profiles { get; } = new();
     public List<string> SetValues { get; } = new();
     public string? DekomposeConfigPath { get; set; }
+    public string? TargetOs { get; set; }
     public string? ManifestPath { get; set; }
     public string? OutputDirectory { get; set; }
     public bool CompressOutput { get; set; }
