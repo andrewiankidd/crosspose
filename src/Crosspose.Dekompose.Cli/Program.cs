@@ -170,7 +170,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
 
         try
         {
-            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, (string.IsNullOrWhiteSpace(options.ValuesPath) ? Array.Empty<string>() : new[] { options.ValuesPath }).Concat(targetOsFiles)));
+            valuesFiles.AddRange(ChartProfiles.BuildValuesFiles(profilesDir, options.Profiles, options.ValuesPaths.Concat(targetOsFiles)));
         }
         catch (ProfileResolutionException ex)
         {
@@ -180,11 +180,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
     }
     else
     {
-        if (!string.IsNullOrWhiteSpace(options.ValuesPath))
-        {
-            valuesFiles.Add(options.ValuesPath);
-        }
-
+        valuesFiles.AddRange(options.ValuesPaths);
         valuesFiles.AddRange(targetOsFiles);
     }
 
@@ -305,7 +301,7 @@ static void PrintUsage()
     Console.WriteLine($"  Version: {GetVersion()}");
     Console.WriteLine("  --chart <path>       Helm chart directory to template (uses `helm template`).");
     Console.WriteLine("  --chart-version <v>  Optional chart version passed to helm.");
-    Console.WriteLine("  --values <file>      Optional values.yaml passed to helm.");
+    Console.WriteLine("  --values <file>      Optional values.yaml passed to helm (repeatable; later files win).");
     Console.WriteLine("  --set <key=value>    Inline helm value override (repeatable); applied after profiles and --values.");
     Console.WriteLine("  --profile <name>     Enable a product and its dependencies from the chart's profiles/ (repeatable or comma-separated); layered before --values.");
     Console.WriteLine("  --target-os <linux|windows>  Target one OS using the variant the chart's dekompose.yml offers under target-os; omit to translate the chart as it is.");
@@ -337,7 +333,7 @@ static DekomposeOptions ParseArgs(string[] args)
                 result.ChartVersion = RequireValue(queue, token);
                 break;
             case "--values":
-                result.ValuesPath = RequireValue(queue, token);
+                result.ValuesPaths.Add(RequireValue(queue, token));
                 break;
             case "--set":
                 result.SetValues.Add(RequireValue(queue, token));
@@ -504,7 +500,8 @@ internal sealed record DekomposeOptions
 {
     public string? ChartPath { get; set; }
     public string? ChartVersion { get; set; }
-    public string? ValuesPath { get; set; }
+    public List<string> ValuesPaths { get; } = new();
+    public string? ValuesPath => ValuesPaths.Count > 0 ? ValuesPaths[^1] : null;
     public List<string> Profiles { get; } = new();
     public List<string> SetValues { get; } = new();
     public string? DekomposeConfigPath { get; set; }
