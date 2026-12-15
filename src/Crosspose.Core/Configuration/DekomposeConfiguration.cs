@@ -45,6 +45,19 @@ public sealed class DekomposeRuleSet
     /// </summary>
     [YamlMember(Alias = "url-overrides")]
     public List<DekomposeUrlOverride> UrlOverrides { get; set; } = new();
+
+    /// <summary>
+    /// Variants the chart offers when a single OS is targeted with --target-os, keyed by linux or windows.
+    /// Each variant is a Helm values overlay applied after the profiles and before the caller's own values.
+    /// </summary>
+    [YamlMember(Alias = "target-os")]
+    public Dictionary<string, DekomposeTargetOs> TargetOs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class DekomposeTargetOs
+{
+    [YamlMember(Alias = "values")]
+    public Dictionary<string, object?> Values { get; set; } = new();
 }
 
 public sealed class DekomposeUrlOverride
