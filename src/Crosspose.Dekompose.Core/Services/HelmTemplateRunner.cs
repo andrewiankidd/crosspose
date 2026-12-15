@@ -16,7 +16,7 @@ public sealed class HelmTemplateRunner
         _logger = logger;
     }
 
-    public async Task<HelmRenderResult> RenderAsync(string chartPath, IReadOnlyList<string> valuesPaths, string outputDirectory, string? chartVersion, CancellationToken cancellationToken)
+    public async Task<HelmRenderResult> RenderAsync(string chartPath, IReadOnlyList<string> valuesPaths, string outputDirectory, string? chartVersion, CancellationToken cancellationToken, IReadOnlyList<string>? setValues = null)
     {
         var manifestPath = Path.Combine(outputDirectory, $"rendered.{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.yaml");
 
@@ -48,6 +48,11 @@ public sealed class HelmTemplateRunner
             foreach (var valuesPath in valuesPaths)
             {
                 arguments += $" --values \"{valuesPath}\"";
+            }
+
+            foreach (var set in setValues ?? [])
+            {
+                arguments += $" --set \"{set.Replace("\"", "\\\"")}\"";
             }
 
             string? workDir = Directory.Exists(chartPath) ? chartPath : null;
