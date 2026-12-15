@@ -144,6 +144,22 @@ public sealed class ComposeOrchestrator
         };
     }
 
+    private void LogEndpoints(ComposeProjectLayout layout)
+    {
+        try
+        {
+            var yamls = layout.WindowsFiles.Concat(layout.LinuxFiles).Select(f => System.IO.File.ReadAllText(f.FullPath));
+            foreach (var e in ComposeEndpoints.Describe(yamls).OrderBy(e => e.Service, StringComparer.OrdinalIgnoreCase))
+            {
+                _logger.LogInformation("Endpoint {Service}: http://localhost:{HostPort} (container port {ContainerPort})", e.Service, e.HostPort, e.ContainerPort);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not list published endpoints");
+        }
+    }
+
     internal static bool NeedsCrossOsPortProxy(ComposeProjectLayout layout)
         => layout.WindowsFiles.Count > 0 && layout.LinuxFiles.Count > 0;
 
