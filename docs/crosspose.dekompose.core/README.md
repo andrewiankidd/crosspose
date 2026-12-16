@@ -27,6 +27,9 @@ If `--compress` is supplied, the output is also zipped.
 - `--infra`: Apply matched `dekompose.custom-rules` and emit infra compose files/secrets.
 - `--remap-ports`: Rewrite in-cluster service URLs (`service.default.svc`) to the assigned host ports.
 
+- Same-OS URLs: env vars pointing at `http(s)://localhost|${NAT_GATEWAY_IP}:<hostport>` for a service on the same OS are rewritten to `<service>:<containerPort>` (Windows and Linux), so containers reach each other by name even with `--remap-ports`. ConfigMap contents are not rewritten.
+- Init containers: `securityContext.windowsOptions.runAsUserName` becomes the compose `user:` (for example `ContainerAdministrator` so a Windows init container can write a named volume).
+
 ## Custom rules via `crosspose.yml`
 Rules live under `dekompose.custom-rules` and are matched against the chart name (glob semantics). Use them to describe infra dependencies and secret rewrites:
 
