@@ -54,6 +54,7 @@ public sealed class ProcessRunner
 
         var stdOut = new StringBuilder();
         var stdErr = new StringBuilder();
+        var gate = new object();
 
         try
         {
@@ -64,7 +65,7 @@ public sealed class ProcessRunner
             {
                 if (args.Data is { } line)
                 {
-                    stdOut.AppendLine(line);
+                    lock (gate) { stdOut.AppendLine(line); }
                     OutputHandler?.Invoke(line);
                 }
             };
@@ -73,7 +74,7 @@ public sealed class ProcessRunner
             {
                 if (args.Data is { } line)
                 {
-                    stdErr.AppendLine(line);
+                    lock (gate) { stdErr.AppendLine(line); }
                     OutputHandler?.Invoke(line);
                 }
             };
@@ -133,7 +134,10 @@ public sealed class ProcessRunner
 
             var exitCode = await exitCompletion.Task.ConfigureAwait(false);
             _logger.LogInformation("Command completed: {Command} {Arguments} (exit {ExitCode})", command, arguments, exitCode);
-            return new ProcessResult(exitCode, stdOut.ToString().TrimEnd(), stdErr.ToString().TrimEnd());
+            lock (gate)
+            {
+                return new ProcessResult(exitCode, stdOut.ToString().TrimEnd(), stdErr.ToString().TrimEnd());
+            }
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 2)
         {
