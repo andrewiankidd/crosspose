@@ -186,7 +186,7 @@ public sealed class ComposeGenerator
 
         Directory.CreateDirectory(outputDirectory);
 
-        RewriteSameOsWindowsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
+        RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
 
         foreach (var workloadKvp in byWorkload)
         {
@@ -1345,33 +1345,37 @@ public sealed class ComposeGenerator
     private sealed record UnconvertedRecord(string Name, string Kind, string Reason);
 
     /// <summary>
-    /// A Windows container cannot reach another Windows container through localhost or the NAT gateway and a
-    /// published host port (the request hairpins and hangs); on the shared compose network it must use the
-    /// target's service name and container port. Rewrites those URLs between Windows services.
+    /// A container cannot reach another container of the same OS through localhost or the NAT gateway and a
+    /// published host port (on Windows the request hairpins and hangs; on Linux localhost is the container itself);
+    /// on the shared compose network it must use the target's service name and container port. Rewrites those URLs
+    /// between services of the same OS.
     /// </summary>
-    private static void RewriteSameOsWindowsUrls(IReadOnlyList<ComposeService> all)
+    private static void RewriteSameOsUrls(IReadOnlyList<ComposeService> all)
     {
-        var windows = all.Where(s => string.Equals(s.Os, "windows", StringComparison.OrdinalIgnoreCase)).ToList();
-        var targets = new Dictionary<string, (string Name, string ContainerPort)>();
-        foreach (var svc in windows)
-        {
-            foreach (var mapping in svc.Ports)
-            {
-                var parts = mapping.Split(':');
-                if (parts.Length == 2) targets[parts[0]] = (svc.Name, parts[1]);
-            }
-        }
-
-        if (targets.Count == 0) return;
         var url = new Regex(@"(?<scheme>https?)://(?:localhost|\$\{NAT_GATEWAY_IP\}):(?<port>\d+)", RegexOptions.IgnoreCase);
-        foreach (var svc in windows)
+        foreach (var os in new[] { "windows", "linux" })
         {
-            foreach (var key in svc.Environment.Keys.ToList())
+            var group = all.Where(s => string.Equals(s.Os, os, StringComparison.OrdinalIgnoreCase)).ToList();
+            var targets = new Dictionary<string, (string Name, string ContainerPort)>();
+            foreach (var svc in group)
             {
-                svc.Environment[key] = url.Replace(svc.Environment[key], m =>
-                    targets.TryGetValue(m.Groups["port"].Value, out var t)
-                        ? $"{m.Groups["scheme"].Value}://{t.Name}:{t.ContainerPort}"
-                        : m.Value);
+                foreach (var mapping in svc.Ports)
+                {
+                    var parts = mapping.Split(':');
+                    if (parts.Length == 2) targets[parts[0]] = (svc.Name, parts[1]);
+                }
+            }
+
+            if (targets.Count == 0) continue;
+            foreach (var svc in group)
+            {
+                foreach (var key in svc.Environment.Keys.ToList())
+                {
+                    svc.Environment[key] = url.Replace(svc.Environment[key], m =>
+                        targets.TryGetValue(m.Groups["port"].Value, out var t)
+                            ? $"{m.Groups["scheme"].Value}://{t.Name}:{t.ContainerPort}"
+                            : m.Value);
+                }
             }
         }
     }
