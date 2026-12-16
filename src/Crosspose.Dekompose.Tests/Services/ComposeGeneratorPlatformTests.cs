@@ -210,6 +210,15 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task InitContainer_WindowsRunAsUserName_BecomesComposeUser()
+    {
+        var manifest = AppWithSchemaJob("windows").Replace("\r\n", "\n").Replace("      containers:\n      - name: app", "      initContainers:\n      - name: seed\n        image: seed:latest\n        securityContext:\n          windowsOptions:\n            runAsUserName: ContainerAdministrator\n      containers:\n      - name: app");
+        var outDir = await RunWithRules(manifest);
+        var compose = string.Concat(Directory.GetFiles(outDir, "docker-compose.*.windows.yml").Select(File.ReadAllText));
+        Assert.Contains("user: ContainerAdministrator", compose);
+    }
+
+    [Fact]
     public async Task HostPorts_SkipPortsTheMachineCannotBind()
     {
         var manifest = Path.Combine(_tempDir, "manifest.yaml");

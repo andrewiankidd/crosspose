@@ -1299,15 +1299,9 @@ public sealed class ComposeGenerator
     }
 
     private static string? GetRunAsUserName(Dictionary<string, object?> container)
-
     {
-
-        return (container.TryGetValue("securityContext", out var sc) && sc is Dictionary<object, object> scd
-
-            && scd.TryGetValue("windowsOptions", out var wo) && wo is Dictionary<object, object> wod
-
-            && wod.TryGetValue("runAsUserName", out var u)) ? u?.ToString() : null;
-
+        var name = GetString(GetMap(container, "securityContext", "windowsOptions") ?? [], "runAsUserName");
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
 
