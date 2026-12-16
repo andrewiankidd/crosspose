@@ -454,7 +454,8 @@ public sealed class ComposeGenerator
                     IsJob = true,
                     IsInitContainer = true,
                     Command = command,
-                    Args = args
+                    Args = args,
+                    User = GetRunAsUserName(container)
                 };
                 var volumeMounts = BuildVolumes(container, volumes, runtimeContext, outputDirectory, os, configMaps, servicePortMap, remapServicePorts, initService.NamedVolumeRefs, serviceWorkloadKey);
                 initService.Volumes.AddRange(volumeMounts);
@@ -865,6 +866,8 @@ public sealed class ComposeGenerator
                 definition["entrypoint"] = svc.Command;
             if (svc.Args is { Count: > 0 })
                 definition["command"] = svc.Args;
+            if (!string.IsNullOrWhiteSpace(svc.User))
+                definition["user"] = svc.User;
 
             if (svc.Ports.Any())
             {
@@ -1295,6 +1298,19 @@ public sealed class ComposeGenerator
         return current as Dictionary<string, object?>;
     }
 
+    private static string? GetRunAsUserName(Dictionary<string, object?> container)
+
+    {
+
+        return (container.TryGetValue("securityContext", out var sc) && sc is Dictionary<object, object> scd
+
+            && scd.TryGetValue("windowsOptions", out var wo) && wo is Dictionary<object, object> wod
+
+            && wod.TryGetValue("runAsUserName", out var u)) ? u?.ToString() : null;
+
+    }
+
+
     private static List<object?>? GetSequence(Dictionary<string, object?> map, params string[] path)
     {
         var node = GetNode(map, path);
@@ -1398,6 +1414,7 @@ public sealed class ComposeGenerator
         /// <summary>Named compose volumes (from emptyDir) required by this service.</summary>
         public HashSet<string> NamedVolumeRefs { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string>? Command { get; set; }
+        public string? User { get; set; }
         public List<string>? Args { get; set; }
         public Dictionary<string, object?>? Healthcheck { get; set; }
     }
