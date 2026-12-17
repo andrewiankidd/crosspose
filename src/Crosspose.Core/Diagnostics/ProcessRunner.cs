@@ -133,6 +133,7 @@ public sealed class ProcessRunner
             });
 
             var exitCode = await exitCompletion.Task.ConfigureAwait(false);
+            await Task.Run(() => process.WaitForExit()).ConfigureAwait(false);
             _logger.LogInformation("Command completed: {Command} {Arguments} (exit {ExitCode})", command, arguments, exitCode);
             lock (gate)
             {
