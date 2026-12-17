@@ -318,5 +318,18 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Assert.Contains("dockerfile: Dockerfile.mssql.windows", compose);
         Assert.Equal("FROM scratch\nRUN echo hi\n", File.ReadAllText(Path.Combine(outDir, "Dockerfile.mssql.windows")).Replace("\r\n", "\n"));
     }
-}
 
+    [Fact]
+    public async Task LinuxHttpGetLivenessProbe_UsesTheProbePathInTheHealthcheck()
+    {
+        var workload = Workload("api", "linux", 80).Replace(
+            "        - containerPort: 80",
+            "        - containerPort: 80\n        livenessProbe:\n          httpGet:\n            path: /live\n            port: 80");
+
+        await Run(workload);
+
+        var compose = File.ReadAllText(Directory.GetFiles(Path.Combine(_tempDir, "out"), "docker-compose.api.linux.yml").Single());
+        Assert.Contains("http://localhost:80/live", compose);
+        Assert.Contains("GET /live HTTP/1.0", compose);
+    }
+}

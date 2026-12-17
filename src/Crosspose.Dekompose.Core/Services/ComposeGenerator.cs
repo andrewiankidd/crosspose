@@ -1247,8 +1247,8 @@ public sealed class ComposeGenerator
                 test = isWindows
                     ? new List<object?> { "CMD", "powershell", "-command",
                         $"try {{ Invoke-WebRequest -UseBasicParsing -Uri '{url}' -TimeoutSec 5 | Out-Null }} catch {{ exit 1 }}" }
-                    // Use wget (Alpine) or curl as fallback; bash /dev/tcp is not available on Alpine/distroless.
-                    : new List<object?> { "CMD-SHELL", $"wget -qO- http://localhost:{portStr}/ || curl -sf http://localhost:{portStr}/ || exit 1" };
+                    // The probe path matters (/live vs /ready). wget/curl first, then bash /dev/tcp for images that ship neither (Debian-based .NET images); Alpine and distroless images with no bash cannot be probed.
+                    : new List<object?> { "CMD-SHELL", $"wget -qO- {url} || curl -sf {url} || bash -c 'exec 3<>/dev/tcp/localhost/{portStr} && printf \"GET {path} HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && head -n1 <&3 | grep -q \" 2[0-9][0-9] \"' || exit 1" };
             }
         }
 
