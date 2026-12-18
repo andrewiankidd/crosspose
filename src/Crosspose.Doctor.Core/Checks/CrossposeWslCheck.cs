@@ -156,6 +156,14 @@ public sealed class CrossposeWslCheck : ICheckFix
         var result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse true --allow-unsafe", cancellationToken: cancellationToken);
         if (!result.IsSuccess)
         {
+            logger.LogInformation("'{Distro}' VHD is still held by the WSL VM. Shutting WSL down and retrying.", distroName);
+            await runner.RunAsync("wsl", "--shutdown", cancellationToken: cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(8), cancellationToken);
+            result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse true --allow-unsafe", cancellationToken: cancellationToken);
+        }
+
+        if (!result.IsSuccess)
+        {
             logger.LogWarning("Could not set '{Distro}' sparse: {Error}", distroName, string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError);
             return false;
         }
