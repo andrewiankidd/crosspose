@@ -359,6 +359,7 @@ public sealed class ComposeGenerator
         var containers = GetSequence(template, "containers");
         if (containers is null) return list;
 
+        var claimedHostPorts = new HashSet<int>();
         foreach (var item in containers)
         {
             if (item is not Dictionary<string, object?> container) continue;
@@ -388,10 +389,17 @@ public sealed class ComposeGenerator
                             hostPort = workloadPort;
                         else
                             hostPort = GetNextHostPort();
+                        // Sidecars in the same workload must not share the workload's reserved host port.
+                        var isSidecarPort = !claimedHostPorts.Add(hostPort);
+                        if (isSidecarPort)
+                        {
+                            hostPort = GetNextHostPort();
+                            claimedHostPorts.Add(hostPort);
+                        }
                         ports.Add($"{hostPort}:{containerPort.Value}");
                         servicePortMap[svcName] = hostPort;
                         // Keep the workload-level entry in sync so VirtualService aliases resolve correctly.
-                        servicePortMap[serviceWorkloadKey] = hostPort;
+                        if (!isSidecarPort) servicePortMap[serviceWorkloadKey] = hostPort;
                     }
                 }
             }
