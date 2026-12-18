@@ -596,6 +596,8 @@ public sealed class ComposeGenerator
                         File.WriteAllText(Path.Combine(absDir, key), value);
                     }
                 }
+                if (!string.IsNullOrWhiteSpace(subPath))
+                    hostPath = FormatHostPath(Path.Combine("configmaps", cmName, subPath!), os);
                 mounts.Add($"{hostPath}:{containerPath}:{mode}");
                 continue;
             }

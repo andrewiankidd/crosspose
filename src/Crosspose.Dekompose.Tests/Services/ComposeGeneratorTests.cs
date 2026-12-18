@@ -198,6 +198,54 @@ public class ComposeGeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateAsync_ConfigMapMountWithSubPath_MountsOnlyThatFile()
+    {
+        var manifest = WriteManifest("""
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: app-config
+            data:
+              configuration.xml: "<c/>"
+              other.txt: "x"
+            ---
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: web-api
+            spec:
+              selector:
+                matchLabels:
+                  app: web-api
+              template:
+                metadata:
+                  labels:
+                    app: web-api
+                spec:
+                  nodeSelector:
+                    kubernetes.io/os: linux
+                  containers:
+                  - name: web-api
+                    image: myregistry.azurecr.io/web-api:latest
+                    volumeMounts:
+                    - name: cfg
+                      mountPath: /app/configuration.xml
+                      subPath: configuration.xml
+                  volumes:
+                  - name: cfg
+                    configMap:
+                      name: app-config
+            """);
+        var outDir = Path.Combine(_tempDir, "output");
+        Directory.CreateDirectory(outDir);
+
+        await _generator.GenerateAsync(manifest, outDir, "test-net", false, false, Array.Empty<DekomposeRuleSet>(), CancellationToken.None);
+
+        var compose = File.ReadAllText(Directory.GetFiles(outDir, "docker-compose.*.yml").Single());
+        Assert.Contains("configmaps/app-config/configuration.xml:/app/configuration.xml", compose);
+    }
+
+    [Fact]
     public async Task GenerateAsync_OutputFilesFollowNamingConvention()
     {
         var manifest = WriteManifest(WindowsDeploymentManifest);
