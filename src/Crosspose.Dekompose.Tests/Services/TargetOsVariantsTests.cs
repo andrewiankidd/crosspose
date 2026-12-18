@@ -34,6 +34,25 @@ public class TargetOsVariantsTests : IDisposable
     }
 
     [Fact]
+    public void WriteValuesFiles_KeepsANumericLookingStringAsAString()
+    {
+        var rule = new DekomposeRuleSet
+        {
+            TargetOs = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["linux"] = new DekomposeTargetOs
+                {
+                    Values = new() { ["image"] = new Dictionary<object, object> { ["tag"] = "1667823" } }
+                }
+            }
+        };
+
+        var text = File.ReadAllText(Assert.Single(TargetOsVariants.WriteValuesFiles([rule], "linux", _root)));
+
+        Assert.Contains("tag: \"1667823\"", text);
+    }
+
+    [Fact]
     public void WriteValuesFiles_RefusesAnOsTheChartOffersNoVariantFor()
     {
         var ex = Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "windows", _root));
