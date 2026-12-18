@@ -41,6 +41,7 @@ if (settings.OfflineMode)
 // When --fix is passed, include AutoFix checks so autoheal runs in the script/CLI path too.
 // Without --fix, AutoFix checks are excluded — they depend on persistent state (cooldown
 // counters) that only accumulates correctly in the long-running GUI DoctorMonitor.
+var CheckTimeout = TimeSpan.FromSeconds(90);
 var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offlineMode: settings.OfflineMode, platforms: settings.Platforms)
     .Where(c => runFixes || !c.AutoFix)
     .ToList();
@@ -49,7 +50,16 @@ var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offl
 var checkTasks = checks.Select(async check =>
 {
     var checkLogger = loggerFactory.CreateLogger(check.Name);
-    var result = await check.RunAsync(runner, checkLogger, CancellationToken.None);
+    using var cts = new CancellationTokenSource(CheckTimeout);
+    CheckResult result;
+    try
+    {
+        result = await check.RunAsync(runner, checkLogger, cts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        result = CheckResult.Failure($"Check timed out after {CheckTimeout.TotalSeconds:0}s.");
+    }
     return (check, checkLogger, result);
 }).ToList();
 
