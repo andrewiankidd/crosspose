@@ -113,6 +113,7 @@ public static class CrossposeConfigurationStore
     private static readonly object Sync = new();
     private static readonly string ConfigPathValue = LocateConfigPath();
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
+        .WithAttemptingUnquotedStringTypeDeserialization()
         .IgnoreUnmatchedProperties()
         .WithNamingConvention(HyphenatedNamingConvention.Instance)
         .Build();
@@ -229,7 +230,7 @@ public static class CrossposeConfigurationStore
         }
     }
 
-    private static DekomposeConfiguration LoadDekomposeConfiguration(string dekomposeConfigPath)
+    internal static DekomposeConfiguration LoadDekomposeConfiguration(string dekomposeConfigPath)
     {
         var yaml = File.ReadAllText(dekomposeConfigPath);
         if (string.IsNullOrWhiteSpace(yaml))
