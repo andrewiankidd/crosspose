@@ -25,6 +25,7 @@ public sealed class CrossposeWslCheck : ICheckFix
     private const string MiniRootFlavor = "alpine-minirootfs";
     private const string TargetArch = "x86_64";
     private const string RootFsRelativePath = @"wsl\cache\alpine-rootfs.tar";
+    private const string VhdxFileName = "ext4.vhdx";
 
     public string Name => "crosspose-wsl-instance";
     public string Description => "Ensures the dedicated 'crosspose-data' Alpine WSL instance exists and is reachable.";
@@ -60,7 +61,12 @@ public sealed class CrossposeWslCheck : ICheckFix
             return CheckResult.Failure($"WSL distro '{targetDistro}' exists but user '{user}' login failed.");
         }
 
-        return CheckResult.Success($"WSL distro '{targetDistro}' is available and user '{user}' can log in.");
+        if (!IsDiskSparse(targetDistro))
+        {
+            return CheckResult.Failure($"WSL distro '{targetDistro}' disk is not sparse, so it never gives freed space back to the host. Run the fix to enable sparse.");
+        }
+
+        return CheckResult.Success($"WSL distro '{targetDistro}' is available, sparse, and user '{user}' can log in.");
     }
 
     public async Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
@@ -88,7 +94,8 @@ public sealed class CrossposeWslCheck : ICheckFix
                 var auth = await runner.RunAsync("wsl", $"-d {targetDistro} --user {user} -- echo ok", cancellationToken: cancellationToken);
                 if (auth.IsSuccess)
                 {
-                    return FixResult.Success($"WSL distro '{targetDistro}' recovered via terminate+reconnect.");
+                    var sparseOk = await EnsureSparseAsync(runner, logger, targetDistro, cancellationToken);
+                    return FixResult.Success($"WSL distro '{targetDistro}' recovered via terminate+reconnect{(sparseOk ? string.Empty : "; sparse could not be enabled")}.");
                 }
 
                 // User missing or broken — add user without touching the distro.
@@ -124,10 +131,36 @@ public sealed class CrossposeWslCheck : ICheckFix
             return FixResult.Failure($"Failed to import {targetDistro}: {importError}");
         }
 
+        var sparseEnabled = await EnsureSparseAsync(runner, logger, targetDistro, cancellationToken);
+
         await runner.RunAsync("wsl", $"-d {targetDistro} -- sh -c \"id -u {user} >/dev/null 2>&1 || adduser -D -s /bin/sh {user}\"", cancellationToken: cancellationToken);
         await runner.RunAsync("wsl", $"-d {targetDistro} -- sh -c \"echo '{user}:{pass}' | chpasswd\"", cancellationToken: cancellationToken);
 
-        return FixResult.Success($"Reimported WSL distro '{targetDistro}' with user '{user}'.");
+        return FixResult.Success($"Reimported WSL distro '{targetDistro}' with user '{user}'{(sparseEnabled ? " (sparse disk)" : "; sparse could not be enabled")}.");
+    }
+
+    public static string GetVhdxPath(string distroName)
+        => Path.Combine(AppDataLocator.GetPreferredDirectory("wsl"), distroName, VhdxFileName);
+
+    public static bool IsSparseFile(string path)
+        => !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.SparseFile) != 0;
+
+    private static bool IsDiskSparse(string distroName)
+        => IsSparseFile(GetVhdxPath(distroName));
+
+    private static async Task<bool> EnsureSparseAsync(ProcessRunner runner, ILogger logger, string distroName, CancellationToken cancellationToken)
+    {
+        if (IsDiskSparse(distroName)) return true;
+
+        await runner.RunAsync("wsl", $"--terminate {distroName}", cancellationToken: cancellationToken);
+        var result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse true --allow-unsafe", cancellationToken: cancellationToken);
+        if (!result.IsSuccess)
+        {
+            logger.LogWarning("Could not set '{Distro}' sparse: {Error}", distroName, string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError);
+            return false;
+        }
+
+        return IsDiskSparse(distroName);
     }
 
     private static bool DistroExists(string listOutput, string name)
