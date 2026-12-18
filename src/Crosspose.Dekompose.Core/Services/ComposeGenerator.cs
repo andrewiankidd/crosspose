@@ -415,7 +415,7 @@ public sealed class ComposeGenerator
                 Environment = env,
                 Restart = "on-failure",
                 IsJob = string.Equals(kind, "Job", StringComparison.OrdinalIgnoreCase),
-                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os)
+                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq)
             };
             var volumeMounts = BuildVolumes(container, volumes, runtimeContext, outputDirectory, os, configMaps, servicePortMap, remapServicePorts, service.NamedVolumeRefs, serviceWorkloadKey);
             service.Volumes.AddRange(volumeMounts);
@@ -1227,7 +1227,7 @@ public sealed class ComposeGenerator
     /// Returns null if the probe type is not supported or the probe map is missing.
     /// Supported: exec, httpGet (Linux: bash /dev/tcp, Windows: Invoke-WebRequest), tcpSocket (Linux only).
     /// </summary>
-    private static Dictionary<string, object?>? TranslateProbe(Dictionary<string, object?>? probe, string os)
+    private static Dictionary<string, object?>? TranslateProbe(Dictionary<string, object?>? probe, string os, List<object?>? containerPorts = null)
     {
         if (probe is null) return null;
         var isWindows = string.Equals(os, "windows", StringComparison.OrdinalIgnoreCase);
@@ -1252,7 +1252,7 @@ public sealed class ComposeGenerator
             if (httpGet is not null)
             {
                 var path = GetString(httpGet, "path") ?? "/";
-                var portStr = GetInt(httpGet, "port")?.ToString() ?? GetString(httpGet, "port") ?? "80";
+                var portStr = ResolveProbePort(GetInt(httpGet, "port")?.ToString() ?? GetString(httpGet, "port") ?? "80", containerPorts);
                 var url = $"http://localhost:{portStr}{path}";
                 test = isWindows
                     ? new List<object?> { "CMD", "powershell", "-command",
@@ -1267,7 +1267,7 @@ public sealed class ComposeGenerator
             var tcpSocket = GetMap(probe, "tcpSocket");
             if (tcpSocket is not null && !isWindows)
             {
-                var portStr = GetInt(tcpSocket, "port")?.ToString() ?? GetString(tcpSocket, "port") ?? "80";
+                var portStr = ResolveProbePort(GetInt(tcpSocket, "port")?.ToString() ?? GetString(tcpSocket, "port") ?? "80", containerPorts);
                 test = new List<object?> { "CMD-SHELL", $"nc -z localhost {portStr}" };
             }
         }
@@ -1289,6 +1289,20 @@ public sealed class ComposeGenerator
         if (retries.HasValue) healthcheck["retries"] = retries.Value;
 
         return healthcheck;
+    }
+
+    /// <summary>A probe may name a container port (for example "http"); a compose healthcheck needs the number.</summary>
+    private static string ResolveProbePort(string port, List<object?>? containerPorts)
+    {
+        if (containerPorts is null || int.TryParse(port, out _)) return port;
+        foreach (var item in containerPorts)
+        {
+            if (item is Dictionary<string, object?> p &&
+                string.Equals(GetString(p, "name"), port, StringComparison.OrdinalIgnoreCase) &&
+                GetInt(p, "containerPort") is { } number)
+                return number.ToString();
+        }
+        return port;
     }
 
     private static Dictionary<string, object?>? GetMap(Dictionary<string, object?> map, params string[] path)
