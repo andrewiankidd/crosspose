@@ -24,7 +24,7 @@ public static class TargetOsVariants
             throw new TargetOsException($"The chart's dekompose.yml offers no {targetOs.ToLowerInvariant()} variant, so it cannot be targeted at {targetOs.ToLowerInvariant()} only.");
 
         Directory.CreateDirectory(directory);
-        var serializer = new SerializerBuilder().WithQuotingNecessaryStrings().Build();
+        var serializer = new SerializerBuilder().WithQuotingNecessaryStrings(quoteYaml1_1Strings: true).Build();
         var files = new List<string>();
         for (var i = 0; i < variants.Count; i++)
         {

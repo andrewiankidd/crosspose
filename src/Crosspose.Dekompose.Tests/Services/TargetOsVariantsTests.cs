@@ -53,6 +53,25 @@ public class TargetOsVariantsTests : IDisposable
     }
 
     [Fact]
+    public void WriteValuesFiles_QuotesYaml11BooleanWordsSoHelmKeepsThemAsStrings()
+    {
+        var rule = new DekomposeRuleSet
+        {
+            TargetOs = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["linux"] = new DekomposeTargetOs
+                {
+                    Values = new() { ["env"] = new Dictionary<object, object> { ["value"] = "on" } }
+                }
+            }
+        };
+
+        var text = File.ReadAllText(Assert.Single(TargetOsVariants.WriteValuesFiles([rule], "linux", _root)));
+
+        Assert.Contains("value: \"on\"", text);
+    }
+
+    [Fact]
     public void WriteValuesFiles_RefusesAnOsTheChartOffersNoVariantFor()
     {
         var ex = Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "windows", _root));
