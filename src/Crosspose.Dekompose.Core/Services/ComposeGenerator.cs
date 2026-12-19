@@ -1022,7 +1022,7 @@ public sealed class ComposeGenerator
             if (_windowsServiceNames.Contains(svc) && callerIsLinux)
                 return WslHostPlaceholder;
             if (_linuxServiceNames.Contains(svc) && !callerIsLinux)
-                return NatGatewayPlaceholder;
+                return runtimeContext.GetInfraNamesForOs(true).Contains(svc, StringComparer.OrdinalIgnoreCase) ? "localhost" : NatGatewayPlaceholder;
             return "localhost";
         }
 
