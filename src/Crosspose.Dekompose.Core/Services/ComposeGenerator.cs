@@ -532,6 +532,10 @@ public sealed class ComposeGenerator
                         }
                     }
                 }
+                else if (map.ContainsKey("value"))
+                {
+                    resolved = literalValue ?? string.Empty;
+                }
 
             if (resolved is not null)
             {
@@ -886,7 +890,7 @@ public sealed class ComposeGenerator
 
             if (svc.Environment.Any())
             {
-                definition["environment"] = svc.Environment;
+                definition["environment"] = QuotedEnvironment.From(svc.Environment);
             }
 
             var depMap = new Dictionary<string, object?>();
@@ -2135,7 +2139,7 @@ public sealed class ComposeGenerator
                     var resolved = DetokenizeEnvironment();
                     if (resolved.Count > 0)
                     {
-                        service["environment"] = resolved;
+                        service["environment"] = QuotedEnvironment.From(resolved);
                     }
                 }
                 if (Ports.Count > 0) service["ports"] = Ports;
