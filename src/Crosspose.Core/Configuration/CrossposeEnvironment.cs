@@ -52,6 +52,25 @@ public static class CrossposeEnvironment
 
     public static int GuiRefreshIntervalSeconds => GetConfigInt(cfg => cfg.Compose.Gui.RefreshIntervalSeconds, DefaultGuiRefreshIntervalSeconds);
 
+    /// <summary>
+    /// Root that <c>{workspace}</c> in dev mount hints expands to: <c>compose.dev.workspace-root</c>, else the first of
+    /// <c>C:\git</c> and <c>%USERPROFILE%\source\repos</c> that exists.
+    /// </summary>
+    public static string DevWorkspaceRoot
+    {
+        get
+        {
+            var configured = GetOptionalConfigValue(cfg => cfg.Compose.Dev.WorkspaceRoot);
+            if (!string.IsNullOrWhiteSpace(configured)) return Environment.ExpandEnvironmentVariables(configured);
+            var candidates = new[]
+            {
+                @"C:\git",
+                System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "source", "repos")
+            };
+            return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
+        }
+    }
+
     public static string WslDistro => GetConfigValue(cfg => cfg.Compose.Wsl.Distro, DefaultWslDistro);
     public static string WslUser => GetConfigValue(cfg => cfg.Compose.Wsl.User, DefaultWslUser);
     public static string WslPassword => GetConfigValue(cfg => cfg.Compose.Wsl.Password, DefaultWslPassword);

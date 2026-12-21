@@ -58,6 +58,16 @@ public sealed class ComposeConfiguration
 
     [YamlMember(Alias = "wsl")]
     public ComposeWslConfiguration Wsl { get; set; } = new();
+
+    [YamlMember(Alias = "dev")]
+    public ComposeDevConfiguration Dev { get; set; } = new();
+}
+
+public sealed class ComposeDevConfiguration
+{
+    /// <summary>Folder that <c>{workspace}</c> in dev mount hints expands to (where your repositories are cloned).</summary>
+    [YamlMember(Alias = "workspace-root")]
+    public string? WorkspaceRoot { get; set; }
 }
 
 public sealed class ComposeGuiConfiguration

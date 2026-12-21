@@ -9,7 +9,8 @@ public enum ComposeAction
     Start,
     Ps,
     Logs,
-    Top
+    Top,
+    Exec
 }
 
 public static class ComposeActionExtensions
@@ -49,6 +50,9 @@ public static class ComposeActionExtensions
             case "top":
                 action = ComposeAction.Top;
                 return true;
+            case "exec":
+                action = ComposeAction.Exec;
+                return true;
             default:
                 action = ComposeAction.Up;
                 return false;
@@ -66,6 +70,7 @@ public static class ComposeActionExtensions
             ComposeAction.Ps => "ps",
             ComposeAction.Logs => "logs",
             ComposeAction.Top => "top",
+            ComposeAction.Exec => "exec",
             _ => "up"
         };
 }

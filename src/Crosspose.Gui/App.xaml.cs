@@ -32,6 +32,12 @@ public partial class App : Application
             ApplyTheme(dark: true);
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (OperatingSystem.IsWindows()) DevWatchHost.StopAll();
+        base.OnExit(e);
+    }
+
     public static void ApplyTheme(bool dark)
     {
         IsDarkMode = dark;

@@ -84,6 +84,7 @@ Ten projects in `src/`, all under `Crosspose.sln`. Libraries hold reusable logic
 - Compose orchestration routes Windows compose files to `docker compose` and Linux files to `podman compose` inside WSL.
 - NAT gateway bridging (Windows→Linux): Dekompose rewrites Windows env vars to `${NAT_GATEWAY_IP}`; Doctor's PortProxy check configures `netsh` port forwarding on the Docker nat interface.
 - Reverse bridging (Linux→Windows): Dekompose rewrites Linux env vars referencing Windows services to `${WSL_HOST_IP}`; `PortProxyApplicator` configures reverse `netsh` port forwarding on the WSL vEthernet interface; `WslToWindowsFirewallCheck` ensures Hyper-V and Windows firewall allow the traffic.
+- Dev mode: dekompose writes per-service compose overrides plus `dev/crosspose-dev.yml` from the rule's `dev:` profiles; `Crosspose.Core.Dev` keeps state in `dev/crosspose-dev.state.yml`, `ComposeOrchestrator` appends overrides of enabled services after the base files and passes the folder variables, and `DevWatcher` (Windows `FileSystemWatcher`, debounced) reloads. See docs/helm-chart-authoring.md#dev-mode.
 - Portable mode propagation: GUI sets `CROSSPOSE_PORTABLE_ROOT` env var so child processes (Doctor.Gui, Dekompose.Gui) inherit portable mode.
 
 ## Deep Context (.context/)

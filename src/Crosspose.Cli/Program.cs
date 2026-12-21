@@ -81,6 +81,13 @@ case "top":
         return await HandleChartsAsync(remaining);
     case "sources":
         return await HandleSourcesAsync(remaining);
+    case "dev":
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("dev needs Windows.");
+            return 1;
+        }
+        return await DevCommand.RunAsync(remaining, composeOrchestrator, processRunner, logger);
     default:
         logger.LogError("Unknown command '{Command}'. Run with --help to see all commands.", command);
         PrintUsage();
@@ -154,6 +161,8 @@ static void PrintUsage()
     Console.WriteLine();
     Console.WriteLine("Helm charts:");
     Console.WriteLine("  charts [list]                        List downloaded Helm charts.");
+    Console.WriteLine();
+    DevCommand.PrintUsage();
     Console.WriteLine();
     Console.WriteLine("Chart sources:");
     Console.WriteLine("  sources list                         List configured Helm & OCI sources.");

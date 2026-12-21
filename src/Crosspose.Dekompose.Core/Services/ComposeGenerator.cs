@@ -214,6 +214,12 @@ public sealed class ComposeGenerator
             await runtimeContext.EmitInfraAsync(outputDirectory, networkName, _serializer, cancellationToken);
         }
 
+        DevOverlayBuilder.Write(
+            outputDirectory,
+            byWorkload.SelectMany(w => w.Value.SelectMany(os => os.Value.Select(svc => new DevOverlayBuilder.ServiceLocation(svc.Name, w.Key, os.Key)))),
+            ruleSets,
+            _logger);
+
         var reportPath = Path.Combine(outputDirectory, "conversion-report.yaml");
         var report = new Dictionary<string, object?>
         {
