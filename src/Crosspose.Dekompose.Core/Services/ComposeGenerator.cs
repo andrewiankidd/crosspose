@@ -204,7 +204,7 @@ public sealed class ComposeGenerator
                     }
                 }
                 var composePath = Path.Combine(outputDirectory, $"docker-compose.{workload}.{os}.yml");
-                var yaml = BuildComposeYaml(osKvp.Value, networkName, osIsWindows, runtimeContext.InfraWithHealthcheck);
+                var yaml = BuildComposeYaml(osKvp.Value, networkName, osIsWindows, runtimeContext.InfraWithHealthcheck, runtimeContext.NetworkAliases);
                 await File.WriteAllTextAsync(composePath, yaml, cancellationToken);
                 _logger.LogInformation("Wrote {Path} with {Count} services", composePath, osKvp.Value.Count);
             }
@@ -856,7 +856,7 @@ public sealed class ComposeGenerator
         }
     }
 
-    private string BuildComposeYaml(List<ComposeService> services, string networkName, bool isWindows, HashSet<string>? infraWithHealthcheck = null)
+    private string BuildComposeYaml(List<ComposeService> services, string networkName, bool isWindows, HashSet<string>? infraWithHealthcheck = null, IReadOnlyDictionary<string, List<string>>? networkAliases = null)
     {
         var jobNames = services
             .Where(s => s.IsJob && !s.IsInitContainer)
@@ -874,7 +874,7 @@ public sealed class ComposeGenerator
             var definition = new Dictionary<string, object?>
             {
                 ["image"] = svc.Image,
-                ["networks"] = new[] { networkName }
+                ["networks"] = ServiceNetworks(networkName, svc.Name, networkAliases)
             };
             if (!string.IsNullOrWhiteSpace(svc.Restart))
             {
@@ -1424,6 +1424,13 @@ public sealed class ComposeGenerator
         }
     }
 
+    private static object ServiceNetworks(string networkName, string serviceName, IReadOnlyDictionary<string, List<string>>? networkAliases)
+    {
+        if (networkAliases is null || !networkAliases.TryGetValue(serviceName, out var aliases) || aliases.Count == 0)
+            return new[] { networkName };
+        return new Dictionary<string, object?> { [networkName] = new Dictionary<string, object?> { ["aliases"] = aliases } };
+    }
+
     private sealed class ComposeService
     {
         public string Name { get; set; } = string.Empty;
@@ -1474,6 +1481,7 @@ public sealed class ComposeGenerator
         private readonly Dictionary<int, int> _reversePortProxyPorts;
         private readonly HashSet<string> _windowsWorkloads;
         private readonly HashSet<string> _keepLoopbackEnv = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
@@ -1494,6 +1502,8 @@ public sealed class ComposeGenerator
         }
 
         public bool KeepsLoopback(string envName) => _keepLoopbackEnv.Contains(envName);
+
+        public IReadOnlyDictionary<string, List<string>> NetworkAliases => _networkAliases;
 
         public bool IsWindowsWorkload(string workload) =>
             _windowsWorkloads.Any(pattern => workload.StartsWith(pattern, StringComparison.OrdinalIgnoreCase));
@@ -1533,6 +1543,14 @@ public sealed class ComposeGenerator
                 context.AddSecrets(rule.SecretKeyRefs);
                 foreach (var keep in rule.KeepLoopbackEnv)
                     context._keepLoopbackEnv.Add(keep);
+                foreach (var (service, aliases) in rule.NetworkAliases)
+                {
+                    if (!context._networkAliases.TryGetValue(service, out var merged))
+                        context._networkAliases[service] = merged = new List<string>();
+                    foreach (var alias in aliases ?? new List<string>())
+                        if (!string.IsNullOrWhiteSpace(alias) && !merged.Contains(alias.Trim(), StringComparer.OrdinalIgnoreCase))
+                            merged.Add(alias.Trim());
+                }
 
                 if (rule.WindowsWorkloads is { Count: > 0 })
                 {

@@ -295,6 +295,20 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task NetworkAliases_AreEmittedOnTheServicesNetworkOnly()
+    {
+        var rule = new DekomposeRuleSet { Match = "*", NetworkAliases = { ["api-api"] = new List<string> { "api.localhost", " api.localhost ", "" } } };
+
+        var outDir = await RunWithRules(Workload("api", "linux", 80) + "\n---\n" + Workload("worker", "linux", 8080), rule);
+
+        var api = File.ReadAllText(Path.Combine(outDir, "docker-compose.api.linux.yml")).Replace("\r\n", "\n");
+        Assert.Contains("networks:\n      test-net:\n        aliases:\n        - api.localhost\n", api);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(api, "api\\.localhost"));
+        var worker = File.ReadAllText(Path.Combine(outDir, "docker-compose.worker.linux.yml"));
+        Assert.DoesNotContain("aliases", worker);
+    }
+
+    [Fact]
     public async Task InfraWithInlineDockerfile_IsEmittedAsRealDockerfile()
     {
         var rule = new DekomposeRuleSet
