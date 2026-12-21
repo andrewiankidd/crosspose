@@ -54,6 +54,13 @@ public sealed class DekomposeRuleSet
     public List<DekomposeUrlOverride> UrlOverrides { get; set; } = new();
 
     /// <summary>
+    /// Extra DNS names on the compose network, keyed by compose service name. Other services reach
+    /// the service under each alias as well as under its own name.
+    /// </summary>
+    [YamlMember(Alias = "network-aliases")]
+    public Dictionary<string, List<string>> NetworkAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Variants the chart offers when a single OS is targeted with --target-os, keyed by linux or windows.
     /// Each variant is a Helm values overlay applied after the profiles and the caller's own values, so what a variant sets wins.
     /// </summary>
