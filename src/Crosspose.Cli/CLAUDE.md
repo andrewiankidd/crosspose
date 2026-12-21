@@ -15,6 +15,9 @@ Unified CLI for container operations and compose orchestration across Docker Des
 - `remove --dir <path>` — delete a deployment directory (opposite of `deploy`).
 - `deploy <bundle.zip> [--project <name>] [--version <v>]` — extract a compose bundle and register it as a deployment.
 
+### Dev mode
+- `dev ls|mount|unmount|debug|reload|watch [--dir <path>|--project <name>]`: mount local folders over services that have a dev profile (`DevCommand.cs`; logic in `Crosspose.Core.Dev`).
+
 ### Container management
 - `container start <name|id>` — start a container.
 - `container stop <name|id>` — stop a container.

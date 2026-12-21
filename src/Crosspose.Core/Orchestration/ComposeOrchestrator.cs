@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using Crosspose.Core.Deployment;
+using Crosspose.Core.Dev;
 using Crosspose.Core.Diagnostics;
 using YamlDotNet.Serialization;
 using Crosspose.Core.Networking;
@@ -71,12 +72,17 @@ public sealed class ComposeOrchestrator
             }
         }
 
+        var devOverlays = DevOverlayResolver.Resolve(
+            layout.RootPath,
+            layout.WindowsFiles.Concat(layout.LinuxFiles).Select(f => f.Workload).Distinct(StringComparer.OrdinalIgnoreCase),
+            _logger);
+
         Task<PlatformCommandResult>? dockerTask = null;
         Task<PlatformCommandResult>? podmanTask = null;
 
         var effectiveProjectName = request.ProjectName ?? layout.ProjectName;
 
-        if (layout.WindowsFiles.Count > 0)
+        if (layout.WindowsFiles.Count > 0 && request.Platform is null or ComposePlatform.Docker)
         {
             dockerTask = RunComposeAsync(
                 _dockerRunner,
@@ -85,10 +91,11 @@ public sealed class ComposeOrchestrator
                 effectiveProjectName,
                 request,
                 ComposePlatform.Docker,
+                devOverlays,
                 cancellationToken);
         }
 
-        if (layout.LinuxFiles.Count > 0)
+        if (layout.LinuxFiles.Count > 0 && request.Platform is null or ComposePlatform.Podman)
         {
             podmanTask = RunComposeAsync(
                 _podmanRunner,
@@ -97,6 +104,7 @@ public sealed class ComposeOrchestrator
                 effectiveProjectName,
                 request,
                 ComposePlatform.Podman,
+                devOverlays,
                 cancellationToken);
         }
 
@@ -170,6 +178,7 @@ public sealed class ComposeOrchestrator
         string projectName,
         ComposeExecutionRequest request,
         ComposePlatform platform,
+        DevOverlaySet devOverlays,
         CancellationToken cancellationToken)
     {
         if (files.Count == 0) throw new ArgumentException("No compose files were provided.", nameof(files));
@@ -196,6 +205,13 @@ public sealed class ComposeOrchestrator
         {
             args.Add("-f");
             args.Add(Quote(AdaptPathForRunner(runner, file.FullPath)));
+        }
+
+        // Dev overrides go last so they merge over their base service.
+        foreach (var overlay in devOverlays.FilesFor(platform))
+        {
+            args.Add("-f");
+            args.Add(Quote(AdaptPathForRunner(runner, overlay)));
         }
 
         if (podmanForceRecreate)
@@ -226,6 +242,13 @@ public sealed class ComposeOrchestrator
 
         _logger.LogInformation("Running {Platform} compose: {Command}", platform, string.Join(" ", args));
         var env = await BuildEnvironmentAsync(layout, request, platform, cancellationToken).ConfigureAwait(false);
+        var devEnv = devOverlays.EnvironmentFor(platform);
+        if (devEnv.Count > 0)
+        {
+            var merged = env is null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in devEnv) merged[key] = value;
+            env = merged;
+        }
 
         // For podman Up: run a concurrent healthcheck driver so containers with
         // service_healthy depends_on conditions can transition out of "starting".

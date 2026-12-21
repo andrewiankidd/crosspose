@@ -246,6 +246,74 @@
                 </Grid>
             </TabItem>
 
+            <!-- ═══ Dev ═══ -->
+            <TabItem Header="Dev">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="DevSummary" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Foreground="{DynamicResource TextMuted}" />
+                    <ItemsControl x:Name="DevFolderList" Grid.Row="1">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Label}" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBox Grid.Column="1" Text="{Binding Path, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"
+                                             ToolTip="{Binding HintText}"
+                                             Background="{DynamicResource InputBackground}"
+                                             Foreground="{DynamicResource TextPrimary}"
+                                             BorderBrush="{DynamicResource InputBorder}"
+                                             VerticalContentAlignment="Center" />
+                                    <Button Grid.Column="2" Content="Browse..." Padding="10,4" Margin="6,0,0,0"
+                                            Click="OnDevBrowse" Tag="{Binding}"
+                                            Background="{DynamicResource ButtonBackground}"
+                                            Foreground="{DynamicResource ButtonForeground}"
+                                            BorderBrush="{DynamicResource ButtonBorder}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel x:Name="DevActions" Grid.Row="2" Orientation="Horizontal" Margin="0,4,0,8">
+                        <Button x:Name="DevMountBtn" Content="Mount" Padding="12,4" Click="OnDevMount"
+                                Background="{DynamicResource ButtonBackground}"
+                                Foreground="{DynamicResource ButtonForeground}"
+                                BorderBrush="{DynamicResource ButtonBorder}" />
+                        <Button x:Name="DevUnmountBtn" Content="Unmount" Padding="12,4" Margin="6,0,0,0" Click="OnDevUnmount"
+                                Background="{DynamicResource ButtonBackground}"
+                                Foreground="{DynamicResource ButtonForeground}"
+                                BorderBrush="{DynamicResource ButtonBorder}" />
+                        <Button x:Name="DevReloadBtn" Content="Reload now" Padding="12,4" Margin="6,0,0,0" Click="OnDevReload"
+                                Background="{DynamicResource ButtonBackground}"
+                                Foreground="{DynamicResource ButtonForeground}"
+                                BorderBrush="{DynamicResource ButtonBorder}" />
+                        <CheckBox x:Name="DevWatchToggle" Content="Watch for changes" Margin="14,0,0,0" VerticalAlignment="Center"
+                                  Foreground="{DynamicResource TextPrimary}" Click="OnDevWatchToggle" />
+                        <CheckBox x:Name="DevDebugToggle" Content="Debug" Margin="14,0,0,0" VerticalAlignment="Center"
+                                  Foreground="{DynamicResource TextPrimary}" Click="OnDevDebugToggle" />
+                        <TextBlock x:Name="DevStatus" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMuted}" />
+                    </StackPanel>
+                    <TextBox x:Name="DevLog" Grid.Row="3"
+                             IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             Background="{DynamicResource InputBackground}"
+                             Foreground="{DynamicResource TextPrimary}"
+                             BorderBrush="{DynamicResource InputBorder}"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             FontFamily="Consolas" />
+                </Grid>
+            </TabItem>
+
             <!-- ═══ Files (future) ═══ -->
             <TabItem Header="Files">
                 <TextBlock Text="File browser coming soon." Padding="8"

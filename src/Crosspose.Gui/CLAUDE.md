@@ -14,7 +14,7 @@ Main WPF dashboard for Crosspose. Provides a container/image/volume management i
 ## Windows
 
 - **MainWindow** — sidebar navigation, TreeView for containers grouped by project, ListView for images/volumes/charts, auto-refresh via `DispatcherTimer`, start/stop/remove actions, prune actions.
-- **ContainerDetailsWindow** — container inspection: Logs (with timestamps), Inspect, Bind mounts, Exec, Stats tabs. Title shows container name. Image row has pencil-icon edit mode: fetches remote tags via `OciRegistryStore`, lets user pick/type a tag, writes the compose file, and calls `compose up -d` to recreate. Offline mode falls back to locally cached images.
+- **ContainerDetailsWindow** — container inspection: Logs (with timestamps), Inspect, Bind mounts, Exec, Stats tabs. Title shows container name. Image row has pencil-icon edit mode: fetches remote tags via `OciRegistryStore`, lets user pick/type a tag, writes the compose file, and calls `compose up -d` to recreate. Offline mode falls back to locally cached images. **Dev** tab (`ContainerDetailsWindow.Dev.cs`): for services with a dev profile, a folder field per mount point (pre-filled from the hint), Browse, Mount/Unmount, Reload, Watch and Debug toggles and a reload log; watchers live in `DevWatchHost` so they keep running after the window closes.
 - **PortableModeWindow** — guided dialog to enable portable mode (shows data items to migrate with source→dest paths).
 - **LogWindow** — real-time log viewer subscribed to `InMemoryLogStore`.
 - **AboutWindow** — version info.

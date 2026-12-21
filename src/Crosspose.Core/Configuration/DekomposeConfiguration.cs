@@ -59,6 +59,122 @@ public sealed class DekomposeRuleSet
     /// </summary>
     [YamlMember(Alias = "target-os")]
     public Dictionary<string, DekomposeTargetOs> TargetOs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Developer inner-loop profiles keyed by compose service name. Dekompose turns each into opt-in compose
+    /// override files under <c>dev/</c>; nothing changes for a normal <c>up</c> until a mount is enabled.
+    /// </summary>
+    [YamlMember(Alias = "dev")]
+    public Dictionary<string, DekomposeDevService> Dev { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class DekomposeDevService
+{
+    [YamlMember(Alias = "linux")]
+    public DekomposeDevProfile? Linux { get; set; }
+
+    [YamlMember(Alias = "windows")]
+    public DekomposeDevProfile? Windows { get; set; }
+
+    public DekomposeDevProfile? ForOs(string os) =>
+        os.Equals("windows", StringComparison.OrdinalIgnoreCase) ? Windows : Linux;
+}
+
+public sealed class DekomposeDevProfile
+{
+    /// <summary>Container paths a local folder can be bind-mounted over.</summary>
+    [YamlMember(Alias = "mounts")]
+    public List<DekomposeDevMount> Mounts { get; set; } = new();
+
+    /// <summary>Build the image from a local folder instead of pulling it (for images whose build steps a mount would skip).</summary>
+    [YamlMember(Alias = "build")]
+    public DekomposeDevBuild? Build { get; set; }
+
+    [YamlMember(Alias = "watch")]
+    public DekomposeDevWatch? Watch { get; set; }
+
+    /// <summary>Overrides applied only while debugging is switched on.</summary>
+    [YamlMember(Alias = "debug")]
+    public DekomposeDevDebug? Debug { get; set; }
+
+    /// <summary>Steps run on every change before the watch action.</summary>
+    [YamlMember(Alias = "commands")]
+    public List<DekomposeDevCommand> Commands { get; set; } = new();
+}
+
+public sealed class DekomposeDevMount
+{
+    [YamlMember(Alias = "target")]
+    public string Target { get; set; } = string.Empty;
+
+    /// <summary>Suggested host folder. <c>{workspace}</c> expands to the configured workspace root.</summary>
+    [YamlMember(Alias = "hint")]
+    public string? Hint { get; set; }
+
+    [YamlMember(Alias = "read-only")]
+    public bool ReadOnly { get; set; }
+}
+
+public sealed class DekomposeDevBuild
+{
+    /// <summary>Suggested build context folder. <c>{workspace}</c> expands to the configured workspace root.</summary>
+    [YamlMember(Alias = "hint")]
+    public string? Hint { get; set; }
+
+    /// <summary>Dockerfile path relative to the context.</summary>
+    [YamlMember(Alias = "dockerfile")]
+    public string? Dockerfile { get; set; }
+
+    [YamlMember(Alias = "target")]
+    public string? Target { get; set; }
+
+    [YamlMember(Alias = "args")]
+    public Dictionary<string, string> Args { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class DekomposeDevWatch
+{
+    /// <summary>restart, recreate, rebuild or none. Defaults to rebuild with a build, restart otherwise.</summary>
+    [YamlMember(Alias = "action")]
+    public string? Action { get; set; }
+
+    [YamlMember(Alias = "debounce-ms")]
+    public int? DebounceMs { get; set; }
+
+    /// <summary>Glob patterns (file name or relative path); empty means every file.</summary>
+    [YamlMember(Alias = "include")]
+    public List<string> Include { get; set; } = new();
+
+    [YamlMember(Alias = "ignore")]
+    public List<string> Ignore { get; set; } = new();
+}
+
+public sealed class DekomposeDevDebug
+{
+    [YamlMember(Alias = "ports")]
+    public List<string> Ports { get; set; } = new();
+
+    [YamlMember(Alias = "entrypoint")]
+    public List<string> Entrypoint { get; set; } = new();
+
+    [YamlMember(Alias = "command")]
+    public List<string> Command { get; set; } = new();
+
+    [YamlMember(Alias = "environment")]
+    public Dictionary<string, string> Environment { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class DekomposeDevCommand
+{
+    [YamlMember(Alias = "name")]
+    public string? Name { get; set; }
+
+    [YamlMember(Alias = "run")]
+    public string Run { get; set; } = string.Empty;
+
+    /// <summary>host (Windows, in the first mounted folder) or container (compose exec in the service).</summary>
+    [YamlMember(Alias = "in")]
+    public string In { get; set; } = "container";
 }
 
 public sealed class DekomposeTargetOs

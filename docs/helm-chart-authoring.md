@@ -120,6 +120,64 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- --chart platform-9.2.620.tgz
 
 `--profile` is repeatable or comma-separated. Values are layered `none`, resolved profiles (dependencies first), then `--values`, so your own values always win. The files are plain Helm values, so `helm template -f` works with them directly. `--profile` needs a local chart directory or `.tgz`; pull OCI charts first.
 
+## Dev mode
+
+A rule can declare `dev:` profiles so developers can run their own build inside the stack: mount a local folder over a container path, or build the image from a local folder, then reload on change. Keys are compose service names (`<workload>-<container>`); each service has a `linux` and/or `windows` section, and the one matching the service's OS is used, because the images differ.
+
+```yaml
+custom-rules:
+- match: my-chart
+  dev:
+    web-ui:
+      linux:
+        mounts:
+        - target: /srv                    # container path to mount over
+          hint: '{workspace}\web\dist'    # suggested host folder; {workspace} = compose.dev.workspace-root
+        watch:
+          action: restart                 # restart | recreate | rebuild | none
+          debounce-ms: 750
+          ignore: ['*.tmp']
+      windows:
+        mounts:
+        - target: 'C:\srv'
+    web-api:
+      linux:
+        build:                            # build from a local folder when a mount would skip build steps
+          hint: '{workspace}\api\bin\Release'
+          dockerfile: Dockerfile
+        debug:                            # applied only while debugging is on
+          ports: ['55555:55555']
+          entrypoint: [mono, --debug, '--debugger-agent=transport=dt_socket,server=y,address=0.0.0.0:55555,suspend=n', app.exe]
+        commands:                         # run on each change, before the watch action
+        - name: stage
+          run: ./stage.sh
+          in: container                   # container (compose exec) or host (cmd, in the first mounted folder)
+```
+
+Dekompose writes, under `dev/` in the output:
+
+- `docker-compose.<workload>.<os>.<service>.dev.yml`: a compose override with the bind mounts, the `build:` (tagged `crosspose-dev/<service>:local`, so leaving dev mode returns to the registry image), and a `develop.watch` section that `docker compose watch` also understands.
+- `docker-compose.<workload>.<os>.<service>.debug.yml`: the debug overrides.
+- `crosspose-dev.yml`: the manifest crosspose reads.
+
+Host folders are compose variables (`${CROSSPOSE_DEV_<SERVICE>_<n>:?...}`), so the files are the same on every machine and do nothing until a mount is enabled. The overrides sit in `dev/` so a plain `up` never picks them up; crosspose appends them after the base files only for services in dev mode, and passes the folder as a Windows path to Docker or a `/mnt/<drive>` path to Podman.
+
+Notes:
+
+- Mount build output, not source: image entrypoints often rewrite files in place (placeholder substitution, config transforms), which is harmless on output but not on a source tree. Mounts are read-write unless `read-only: true`.
+- The watcher runs on Windows: inotify does not see changes under `/mnt/c`, so Linux containers cannot watch a mounted Windows folder themselves.
+- `restart` reruns the entrypoint; `recreate` creates a fresh container (use it when the entrypoint must not run twice over the same files); `rebuild` builds and recreates.
+
+Use it from the GUI (container details, **Dev** tab: browse for each folder, Mount, Watch, Debug, Reload) or the CLI:
+
+```powershell
+crosspose dev ls --project my-chart
+crosspose dev mount web-ui C:\git\web\dist --project my-chart
+crosspose dev watch --project my-chart
+crosspose dev debug web-api on --project my-chart
+crosspose dev unmount web-ui --project my-chart
+```
+
 ## Reference chart
 
 The [Cross-Platform Helm Chart Hello World](https://github.com/andrewiankidd/CrossPlatformHelmChartHelloWorld) is a minimal chart that implements this standard. It bundles `crosspose/values.yaml` and `crosspose/dekompose.yml` and is used as the Crosspose integration test target.

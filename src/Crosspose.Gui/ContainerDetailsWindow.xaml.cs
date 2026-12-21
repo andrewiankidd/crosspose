@@ -62,6 +62,9 @@ public partial class ContainerDetailsWindow : Window
                 await RefreshInspectAsync();
                 _inspectLoaded = true;
                 break;
+            case "Dev" when !_devLoaded && OperatingSystem.IsWindows():
+                LoadDevTab();
+                break;
             case "Stats" when !_statsLoaded:
                 await RefreshStatsAsync();
                 _statsLoaded = true;
