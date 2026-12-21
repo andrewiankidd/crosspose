@@ -93,6 +93,20 @@ public sealed class DekomposeDevProfile
     [YamlMember(Alias = "watch")]
     public DekomposeDevWatch? Watch { get; set; }
 
+    /// <summary>Replaces the image entrypoint in dev mode, e.g. to copy a mounted build into place and then run the image's own entrypoint.</summary>
+    [YamlMember(Alias = "entrypoint")]
+    public List<string> Entrypoint { get; set; } = new();
+
+    [YamlMember(Alias = "command")]
+    public List<string> Command { get; set; } = new();
+
+    [YamlMember(Alias = "environment")]
+    public Dictionary<string, string> Environment { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Runs the container as this user in dev mode, e.g. root so a staging copy can write to an image folder a non-root user does not own.</summary>
+    [YamlMember(Alias = "user")]
+    public string? User { get; set; }
+
     /// <summary>Overrides applied only while debugging is switched on.</summary>
     [YamlMember(Alias = "debug")]
     public DekomposeDevDebug? Debug { get; set; }

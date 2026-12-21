@@ -132,6 +132,11 @@ public static class DevOverlayBuilder
             service["image"] = $"crosspose-dev/{location.Service}:local";
         }
 
+        if (profile.Entrypoint.Count > 0) service["entrypoint"] = profile.Entrypoint;
+        if (profile.Command.Count > 0) service["command"] = profile.Command;
+        if (profile.Environment.Count > 0) service["environment"] = QuotedEnvironment.From(profile.Environment);
+        if (!string.IsNullOrWhiteSpace(profile.User)) service["user"] = profile.User;
+
         var watchAction = ToComposeWatchAction(entry.EffectiveAction);
         if (watchAction is not null)
         {

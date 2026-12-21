@@ -36,7 +36,12 @@ public class DevOverlayBuilderTests : IDisposable
                   ignore: ['*.tmp']
               windows:
                 mounts:
-                - target: 'C:\srv'
+                - target: 'C:\crosspose-dev\ui'
+                  read-only: true
+                entrypoint: [powershell, -Command, 'Copy-Item C:\crosspose-dev\ui\* C:\srv -Recurse -Force; & C:/caddy/start.ps1']
+                environment:
+                  DEV: 1
+                user: ContainerAdministrator
             web-api:
               linux:
                 build:
@@ -93,7 +98,21 @@ public class DevOverlayBuilderTests : IDisposable
     {
         var entry = Assert.Single(Write(L("web-ui", "web", "windows")).Services);
         Assert.Equal("windows", entry.Os);
-        Assert.Equal(@"C:\srv", entry.Mounts.Single().Target);
+        Assert.Equal(@"C:\crosspose-dev\ui", entry.Mounts.Single().Target);
+    }
+
+    [Fact]
+    public void RunOverrides_GoInTheDevOverride()
+    {
+        var entry = Assert.Single(Write(L("web-ui", "web", "windows")).Services);
+        var svc = Service(entry.Override, "web-ui");
+        var entrypoint = (List<object>)svc["entrypoint"];
+        Assert.Equal("powershell", entrypoint[0]);
+        Assert.Contains("start.ps1", (string)entrypoint[2]);
+        Assert.Equal("1", ((Dictionary<object, object>)svc["environment"])["DEV"]);
+        Assert.Equal("true", ((Dictionary<object, object>)Assert.Single((List<object>)svc["volumes"]))["read_only"].ToString()!.ToLowerInvariant());
+        Assert.Equal("ContainerAdministrator", svc["user"]);
+        Assert.Contains("DEV: \"1\"", File.ReadAllText(Path.Combine(_dir, entry.Override)));
     }
 
     [Fact]

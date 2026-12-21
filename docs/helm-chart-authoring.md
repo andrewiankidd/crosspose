@@ -139,7 +139,10 @@ custom-rules:
           ignore: ['*.tmp']
       windows:
         mounts:
-        - target: 'C:\srv'
+        - target: 'C:\crosspose-dev\ui'   # Windows cannot mount over a non-empty folder: mount beside it...
+          read-only: true
+        entrypoint: [powershell, -NoProfile, -Command, 'robocopy C:\crosspose-dev\ui C:\srv /E | Out-Null; & C:/caddy/start.ps1']
+                                          # ...then copy into place and run the image's own entrypoint
     web-api:
       linux:
         build:                            # build from a local folder when a mount would skip build steps
@@ -164,6 +167,8 @@ Host folders are compose variables (`${CROSSPOSE_DEV_<SERVICE>_<n>:?...}`), so t
 
 Notes:
 
+- `entrypoint`, `command`, `environment` and `user` in a profile replace the service's own while dev mode is on (and `debug` overrides them again). Use them to stage a mounted build: mount it beside the app folder, copy it in, then `exec` the image's entrypoint. That keeps scripts and swapped files the image put in the same folder, and leaves the host folder untouched. Compose interpolates `$` in these values, so write `$$` for a literal one.
+- Windows containers cannot bind-mount over a folder the image already fills (the container fails to start with HCS error 0xc0370106): on Windows, mount into a new folder and copy. Linux can mount over a folder directly when nothing else the image needs lives there.
 - Mount build output, not source: image entrypoints often rewrite files in place (placeholder substitution, config transforms), which is harmless on output but not on a source tree. Mounts are read-write unless `read-only: true`.
 - The watcher runs on Windows: inotify does not see changes under `/mnt/c`, so Linux containers cannot watch a mounted Windows folder themselves.
 - `restart` reruns the entrypoint; `recreate` creates a fresh container (use it when the entrypoint must not run twice over the same files); `rebuild` builds and recreates.
