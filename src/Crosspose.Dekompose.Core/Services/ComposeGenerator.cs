@@ -22,7 +22,7 @@ public sealed class ComposeGenerator
     private const string WslHostPlaceholder = "${WSL_HOST_IP}";
 
     private readonly ILogger<ComposeGenerator> _logger;
-    private readonly Random _rand = new();
+    private Random _rand = new();
     private readonly HashSet<int> _usedPorts = new();
     private readonly HashSet<int> _usedInfraPorts = new();
     private readonly HashSet<string> _windowsServiceNames = new(StringComparer.OrdinalIgnoreCase);
@@ -71,6 +71,9 @@ public sealed class ComposeGenerator
             _logger.LogWarning("No Kubernetes resources found in manifest {Path}", manifestPath);
             return new ConversionSummary(Array.Empty<string>(), Array.Empty<string>());
         }
+
+        // Same chart + values => same host ports on every dekompose, so dev URLs survive a re-dekompose.
+        _rand = new Random(StableSeed(documents));
 
         var servicePortMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var converted = new List<ConvertedRecord>();
@@ -1122,6 +1125,24 @@ public sealed class ComposeGenerator
         return new Regex(
             $@"https?://{prefix}(?:[A-Za-z0-9-]+-)?svc-(?<svc>[A-Za-z0-9-]+){suffix}(?<path>/[^\s""']*)?",
             RegexOptions.IgnoreCase);
+    }
+
+    private static int StableSeed(IEnumerable<Dictionary<string, object?>> documents)
+    {
+        unchecked
+        {
+            var hash = (int)2166136261;
+            foreach (var doc in documents)
+            {
+                var kind = doc.TryGetValue("kind", out var k) ? k?.ToString() : null;
+                var name = doc.TryGetValue("metadata", out var m) && m is Dictionary<string, object?> meta && meta.TryGetValue("name", out var n) ? n?.ToString() : null;
+                foreach (var ch in $"{kind}/{name}|")
+                {
+                    hash = (hash ^ ch) * 16777619;
+                }
+            }
+            return hash;
+        }
     }
 
     private int GetNextHostPort()
