@@ -47,7 +47,8 @@ public static class PortProxyApplicator
     public static async Task<PortProxyApplyResult> TryApplyAsync(
         ProcessRunner runner,
         ILogger logger,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? activeDeploymentDir = null)
     {
         var config = CrossposeConfigurationStore.Load();
         var checks = config.Doctor?.AdditionalChecks ?? new List<string>();
@@ -139,16 +140,26 @@ public static class PortProxyApplicator
         var deploymentRoot = Configuration.CrossposeEnvironment.DeploymentDirectory;
         if (Directory.Exists(deploymentRoot))
         {
-            var reverseReqs = new List<Deployment.ReversePortProxyRequirement>();
+            // One rule per listen port: when deployments claim the same port, the one being brought up wins.
+            var byPort = new Dictionary<int, Deployment.ReversePortProxyRequirement>();
             foreach (var projectDir in Directory.GetDirectories(deploymentRoot))
             {
                 foreach (var versionDir in Directory.GetDirectories(projectDir))
                 {
-                    reverseReqs.AddRange(Deployment.PortProxyRequirementLoader.LoadReverse(versionDir));
+                    foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(versionDir)) byPort.TryAdd(r.Port, r);
                 }
-                // Also check the project dir itself (flat structure)
-                reverseReqs.AddRange(Deployment.PortProxyRequirementLoader.LoadReverse(projectDir));
+                foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(projectDir)) byPort.TryAdd(r.Port, r);
             }
+            if (!string.IsNullOrWhiteSpace(activeDeploymentDir) && Directory.Exists(activeDeploymentDir))
+            {
+                foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(activeDeploymentDir))
+                {
+                    if (byPort.TryGetValue(r.Port, out var other) && other.ConnectPort != r.ConnectPort)
+                        logger.LogInformation("event=portproxy.reverse_conflict port={Port} active={Active} replaced={Replaced}", r.Port, r.ConnectPort, other.ConnectPort);
+                    byPort[r.Port] = r;
+                }
+            }
+            var reverseReqs = byPort.Values.ToList();
 
             if (reverseReqs.Count > 0)
             {

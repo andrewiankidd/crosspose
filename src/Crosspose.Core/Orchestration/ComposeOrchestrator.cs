@@ -128,7 +128,8 @@ public sealed class ComposeOrchestrator
             var applyResult = await PortProxyApplicator.TryApplyAsync(
                 _processRunner,
                 _loggerFactory.CreateLogger("crosspose.portproxy"),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                layout.RootPath).ConfigureAwait(false);
 
             if (applyResult.Kind == PortProxyApplyResult.ResultKind.ElevationRequired)
             {
@@ -241,7 +242,7 @@ public sealed class ComposeOrchestrator
         }
 
         _logger.LogInformation("Running {Platform} compose: {Command}", platform, string.Join(" ", args));
-        var env = await BuildEnvironmentAsync(layout, request, platform, cancellationToken).ConfigureAwait(false);
+        var env = await BuildEnvironmentAsync(layout, request.Action == ComposeAction.Up || podmanForceRecreate, cancellationToken).ConfigureAwait(false);
         var devEnv = devOverlays.EnvironmentFor(platform);
         if (devEnv.Count > 0)
         {
@@ -284,11 +285,11 @@ public sealed class ComposeOrchestrator
 
     private async Task<IReadOnlyDictionary<string, string>?> BuildEnvironmentAsync(
         ComposeProjectLayout layout,
-        ComposeExecutionRequest request,
-        ComposePlatform platform,
+        bool createsContainers,
         CancellationToken cancellationToken)
     {
-        if (request.Action != ComposeAction.Up)
+        // Podman start/restart recreate containers, so they need the bridge IPs as much as up does.
+        if (!createsContainers)
         {
             return null;
         }
