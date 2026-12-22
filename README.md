@@ -64,6 +64,28 @@ dotnet run --project src/Crosspose.Cli -- ps -a
 
 Once healthy, open the Linux and Windows container ports shown in `ps` output — each serves an HTML page showing green/red connectivity checks for MSSQL, Service Bus, Azure Storage, and cross-OS peer communication.
 
+### Run your own build in the stack (dev mode)
+
+Add a `dev:` profile for a service to the chart's `dekompose.yml` rule, dekompose and deploy again (host ports stay the same), then mount your build output and reload after each change. For the hello chart's Linux service:
+
+```yaml
+      dev:
+        hello-linux:
+          linux:
+            mounts:
+            - target: /app
+              hint: 'C:\dev\hello-linux'
+            watch:
+              action: restart
+```
+
+```powershell
+dotnet run --project src/Crosspose.Cli -- dev mount hello-linux C:\dev\hello-linux --dir <deployment-path>
+dotnet run --project src/Crosspose.Cli -- dev reload hello-linux --dir <deployment-path>   # or: dev watch
+```
+
+See [docs/helm-chart-authoring.md](docs/helm-chart-authoring.md#dev-mode) for Windows services, builds, commands and debugging.
+
 ## Screenshots
 
 Crosspose GUI with both Linux and Windows hello world containers running and healthy:
