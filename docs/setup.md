@@ -4,12 +4,15 @@
 
 Crosspose runs on Windows 10 or 11 (Pro, Enterprise or Education) with hardware virtualization enabled; on a VM, the VM size must support nested virtualization. Windows Server can run the Linux side, but Docker Desktop does not support it, so Windows containers are not available there.
 
-Install two things by hand:
+Open Windows PowerShell with **Run as administrator** and run:
 
-- [Git for Windows](https://git-scm.com/download/win), to clone the repository.
-- The [.NET SDK](https://dotnet.microsoft.com/download), version 10 or later.
+```powershell
+irm https://raw.githubusercontent.com/andrewiankidd/crosspose/main/bootstrap.ps1 | iex
+```
 
-Then, from an elevated terminal:
+[bootstrap.ps1](../bootstrap.ps1) installs [Git for Windows](https://git-scm.com/download/win) (latest GitHub release) and the [.NET 10 SDK](https://dotnet.microsoft.com/download) (`dotnet-install.ps1`) if they are missing, checking that each download carries a valid publisher signature, clones crosspose into `%USERPROFILE%\crosspose` (set `$env:CROSSPOSE_DIR` first to choose another folder; an existing clone is updated), then runs Doctor with `--fix`. When it asks for a restart, restart and run the same command again.
+
+To do the same by hand: install Git and the .NET 10 SDK, then from an elevated terminal:
 
 ```powershell
 git clone https://github.com/andrewiankidd/crosspose
@@ -20,6 +23,8 @@ dotnet run --project src/Crosspose.Doctor.Cli -- --fix
 Doctor installs and configures everything else: WSL, the `crosspose-data` distro with Podman and podman-compose, Helm, and, once Windows containers are enabled, Docker Desktop and the Windows containers feature. It repeats its fixes until nothing changes. If Windows needs a restart (for example after enabling WSL), Doctor stops, says so and exits with code 3: restart, then run the same command again. Exit code 0 means every check passed.
 
 Windows containers are off on a new install (`platforms: [linux]`). They are switched on automatically the first time you dekompose a chart that has Windows workloads; run Doctor with `--fix` again after that so it sets up Docker. Re-run Doctor any time your environment drifts (e.g. after a Windows update or Docker Desktop upgrade).
+
+Doctor installs tools with winget. Where winget is blocked by policy, set `CROSSPOSE_NO_WINGET=1` and Doctor downloads Helm from get.helm.sh instead, checking its published SHA-256 (it also does this when a winget install fails).
 
 ## Configuration defaults
 

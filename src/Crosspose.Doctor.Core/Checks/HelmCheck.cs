@@ -40,6 +40,12 @@ public sealed class HelmCheck : ICheckFix
 
     public async Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
     {
+        // Machines where winget is blocked by policy opt out with CROSSPOSE_NO_WINGET=1.
+        if (Environment.GetEnvironmentVariable("CROSSPOSE_NO_WINGET") == "1")
+        {
+            return await DownloadHelmAsync(logger, cancellationToken);
+        }
+
         if (!await WingetAvailable(runner, cancellationToken))
         {
             // A new Windows user gets winget only once App Installer is registered for them.
@@ -66,7 +72,8 @@ public sealed class HelmCheck : ICheckFix
         if (combined.Contains("no available upgrade") || combined.Contains("already installed") || combined.Contains("no newer package"))
             return FixResult.Success("Helm is already installed and up to date.");
 
-        return FixResult.Failure($"winget install Helm.Helm failed: {result.StandardError}");
+        logger.LogWarning("event=doctor.helm.winget_failed exit={Exit} error={Error} Falling back to the release download.", result.ExitCode, result.StandardError.Trim());
+        return await DownloadHelmAsync(logger, cancellationToken);
     }
 
     internal static string ToolsDirectory =>
@@ -101,12 +108,12 @@ public sealed class HelmCheck : ICheckFix
             {
                 Environment.SetEnvironmentVariable("PATH", string.IsNullOrEmpty(userPath) ? ToolsDirectory : $"{userPath};{ToolsDirectory}", EnvironmentVariableTarget.User);
             }
-            return FixResult.Success($"Helm {version} installed to {ToolsDirectory} (winget not available).");
+            return FixResult.Success($"Helm {version} installed to {ToolsDirectory} from get.helm.sh (SHA-256 verified).");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
         {
             logger.LogError("event=doctor.helm.download_failed error={Error}", ex.Message);
-            return FixResult.Failure($"winget not available and downloading Helm failed: {ex.Message}");
+            return FixResult.Failure($"Downloading Helm from get.helm.sh failed: {ex.Message}");
         }
     }
 
