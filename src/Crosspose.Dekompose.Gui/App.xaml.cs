@@ -10,6 +10,7 @@ public partial class App : Application
     public static string? InitialDekomposeConfigPath { get; private set; }
     public static List<string> ExtraValuesPaths { get; } = new();
     public static string? InitialProfiles { get; private set; }
+    public static string? InitialTargetOs { get; private set; }
     public static bool AutoRun { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -48,6 +49,9 @@ public partial class App : Application
                     break;
                 case "--profile":
                     if (queue.Count > 0) InitialProfiles = queue.Dequeue();
+                    break;
+                case "--target-os":
+                    if (queue.Count > 0) InitialTargetOs = queue.Dequeue();
                     break;
                 case "--dekompose-config":
                     if (queue.Count > 0) dekomposeConfig = queue.Dequeue();

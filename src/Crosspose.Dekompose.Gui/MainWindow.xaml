@@ -201,6 +201,14 @@
                               Margin="24,0,0,0"
                               IsChecked="{Binding RemapServicePorts, Mode=TwoWay}"
                               Foreground="{DynamicResource TextPrimary}" />
+                    <TextBlock Text="Target OS"
+                               Margin="24,0,8,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimary}" />
+                    <ComboBox Width="90"
+                              ItemsSource="{Binding TargetOsChoices}"
+                              SelectedItem="{Binding TargetOs, Mode=TwoWay}"
+                              ToolTip="mixed: each workload on its own OS; linux or windows: the chart's target-os variant puts the whole stack on one OS" />
                     <TextBlock Text="Profiles"
                                Margin="24,0,8,0"
                                VerticalAlignment="Center"
