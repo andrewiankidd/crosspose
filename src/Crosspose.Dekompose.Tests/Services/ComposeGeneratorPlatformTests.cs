@@ -80,6 +80,30 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task MixedChart_ProxiesEachLinuxServiceOnItsHostPort()
+    {
+        var (_, report) = await Run(Workload("frontend", "windows", 443), Workload("core", "linux", 8080), Workload("ui", "linux", 8080));
+
+        foreach (var svc in new[] { "core", "ui" })
+        {
+            var compose = string.Concat(Directory.GetFiles(Path.Combine(_tempDir, "out"), $"docker-compose.{svc}.*.yml").Select(File.ReadAllText));
+            var hostPort = System.Text.RegularExpressions.Regex.Match(compose, @"(\d+):8080").Groups[1].Value;
+            Assert.Matches($@"port: {hostPort}\s+connectPort: {hostPort}", report);
+        }
+    }
+
+    [Fact]
+    public async Task InfraVariants_ForwardProxyTargetsTheLinuxVariant()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("winapp", "windows") + "\n---\n" + AppWithSqlEnv("linapp", "linux"), MssqlBothOs());
+
+        var linux = File.ReadAllText(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml").Single());
+        var linuxPort = System.Text.RegularExpressions.Regex.Match(linux, @"(\d+):1433").Groups[1].Value;
+        var report = File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml"));
+        Assert.Matches($@"port: 1433\s+connectPort: {linuxPort}\s", report);
+    }
+
+    [Fact]
     public async Task Summary_ListsWindowsWorkloads()
     {
         var (summary, _) = await Run(Workload("frontend", "windows", 443), Workload("backend", "linux", 5000));
