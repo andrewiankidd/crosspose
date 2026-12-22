@@ -4,7 +4,7 @@
 # Optional: $env:CROSSPOSE_DIR (clone folder, default $HOME\crosspose). Safe to run again after a restart.
 
 & {
-    $ErrorActionPreference = 'Stop'
+    # No global 'Stop': Windows PowerShell 5.1 turns native stderr (git progress) into errors when output is redirected.
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -32,42 +32,42 @@
     }
 
     $work = Join-Path $env:TEMP ('crosspose-bootstrap-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $work | Out-Null
+    New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
     Update-SessionPath
 
     if (Get-Command git -ErrorAction SilentlyContinue) {
         Write-Step "Git found: $(git --version)"
     } else {
         Write-Step 'Installing Git for Windows from its GitHub release...'
-        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'crosspose-bootstrap' }
+        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'crosspose-bootstrap' } -ErrorAction Stop
         $asset = $release.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
         if (-not $asset) { Stop-Bootstrap 'git_asset_missing' "No 64-bit installer in Git for Windows release $($release.tag_name)." }
         $installer = Join-Path $work $asset.name
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $installer -UseBasicParsing
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $installer -UseBasicParsing -ErrorAction Stop
         Assert-Signed $installer 'Johannes Schindelin'
-        $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' -Wait -PassThru
+        $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES' -Wait -PassThru -ErrorAction Stop
         if ($p.ExitCode -ne 0) { Stop-Bootstrap 'git_install_failed' "Git installer exit code $($p.ExitCode)." }
         Update-SessionPath
         Write-Step "Installed $(git --version)"
     }
 
     $dotnetDir = Join-Path $env:ProgramFiles 'dotnet'
-    $hasSdk = (Get-Command dotnet -ErrorAction SilentlyContinue) -and ((dotnet --list-sdks 2>$null) -match '^10\.')
+    $hasSdk = (Get-Command dotnet -ErrorAction SilentlyContinue) -and (@(dotnet --list-sdks 2>$null) -match '^10\.')
     if ($hasSdk) {
         Write-Step '.NET 10 SDK found.'
     } else {
         Write-Step 'Installing the .NET 10 SDK with dotnet-install.ps1...'
         $script = Join-Path $work 'dotnet-install.ps1'
-        Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $script -UseBasicParsing
+        Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $script -UseBasicParsing -ErrorAction Stop
         Assert-Signed $script 'Microsoft Corporation'
-        & $script -Channel 10.0 -InstallDir $dotnetDir
+        & $script -Channel 10.0 -InstallDir $dotnetDir -ErrorAction Stop
         $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
         if (($machinePath -split ';') -notcontains $dotnetDir) {
             [Environment]::SetEnvironmentVariable('Path', "$machinePath;$dotnetDir", 'Machine')
         }
         Update-SessionPath
-        if (-not ((dotnet --list-sdks 2>$null) -match '^10\.')) { Stop-Bootstrap 'dotnet_install_failed' '.NET 10 SDK not found after install.' }
-        Write-Step "Installed .NET SDK $(((dotnet --list-sdks) -match '^10\.') -join ', ')"
+        if (-not (@(dotnet --list-sdks 2>$null) -match '^10\.')) { Stop-Bootstrap 'dotnet_install_failed' '.NET 10 SDK not found after install.' }
+        Write-Step "Installed .NET SDK $(@(dotnet --list-sdks) -match '^10\.' -join ', ')"
     }
 
     $target = if ($env:CROSSPOSE_DIR) { $env:CROSSPOSE_DIR } else { Join-Path $HOME 'crosspose' }
