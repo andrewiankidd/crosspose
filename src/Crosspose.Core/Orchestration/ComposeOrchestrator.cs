@@ -233,12 +233,19 @@ public sealed class ComposeOrchestrator
             }
         }
 
-        if (request.AdditionalArguments is not null)
+        var extras = request.AdditionalArguments ?? [];
+        if (podmanForceRecreate && extras.Count > 0 && extras.All(e => !e.StartsWith('-')))
         {
-            foreach (var extra in request.AdditionalArguments)
-            {
-                args.Add(extra);
-            }
+            var deps = PodmanStartGate.ParseDependencies(files.Select(f => System.IO.File.ReadAllText(f.FullPath)));
+            var expanded = PodmanStartGate.WithDependents(extras.ToList(), deps);
+            if (expanded.Count > extras.Count)
+                _logger.LogInformation("Recreating dependents with the named services: {Dependents}", string.Join(", ", expanded.Skip(extras.Count)));
+            extras = expanded;
+        }
+
+        foreach (var extra in extras)
+        {
+            args.Add(extra);
         }
 
         _logger.LogInformation("Running {Platform} compose: {Command}", platform, string.Join(" ", args));

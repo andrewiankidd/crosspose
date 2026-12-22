@@ -84,6 +84,24 @@ internal static class PodmanStartGate
         return true;
     }
 
+    // Podman refuses to replace a container another container depends on, so recreating a service takes its dependents with it.
+    public static IReadOnlyList<string> WithDependents(
+        IReadOnlyList<string> services,
+        IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> dependencies)
+    {
+        var result = new List<string>(services);
+        var seen = new HashSet<string>(services, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < result.Count; i++)
+        {
+            foreach (var (dependent, deps) in dependencies)
+            {
+                if (deps.Any(d => d.Service.Equals(result[i], StringComparison.OrdinalIgnoreCase)) && seen.Add(dependent))
+                    result.Add(dependent);
+            }
+        }
+        return result;
+    }
+
     private static bool IsSatisfied(string condition, PodmanContainerInfo c) => condition switch
     {
         "service_healthy" => c.State == "running" && c.Status.Contains("(healthy)", StringComparison.OrdinalIgnoreCase),
