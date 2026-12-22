@@ -9,6 +9,8 @@ WPF GUI for Dekompose. Lets users select a Helm chart (local or from a configure
 ## Arguments
 
 - `--chart <path>` / `-c <path>` — open with a pre-supplied chart tgz. When provided, source browsing rows are hidden and the chart field is pre-populated.
+- `--values <file>` — shown values file; repeat to pass more files to the CLI.
+- `--profile <a,b>` — fills the Profiles field. When a local chart has `profiles/` and no profile was given, `--auto-run` waits for the user to enter profiles and press Dekompose, then closes as auto-run does.
 
 ## Windows
 
