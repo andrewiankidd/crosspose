@@ -2,15 +2,24 @@
 
 ## Prerequisites
 
-The only thing you need to install manually is the [.NET SDK](https://dotnet.microsoft.com/download) (version 10 or later).
+Crosspose runs on Windows 10 or 11 (Pro, Enterprise or Education) with hardware virtualization enabled; on a VM, the VM size must support nested virtualization. Windows Server can run the Linux side, but Docker Desktop does not support it, so Windows containers are not available there.
 
-Everything else — WSL, Helm, Docker Desktop, Podman, port proxy configuration, and firewall rules — is handled automatically by **Crosspose Doctor**. Run it after cloning:
+Install two things by hand:
+
+- [Git for Windows](https://git-scm.com/download/win), to clone the repository.
+- The [.NET SDK](https://dotnet.microsoft.com/download), version 10 or later.
+
+Then, from an elevated terminal:
 
 ```powershell
+git clone https://github.com/andrewiankidd/crosspose
+cd crosspose
 dotnet run --project src/Crosspose.Doctor.Cli -- --fix
 ```
 
-Doctor checks all prerequisites, reports what is missing, and applies fixes where it can. Re-run it any time your environment drifts (e.g. after a Windows update or Docker Desktop upgrade).
+Doctor installs and configures everything else: WSL, the `crosspose-data` distro with Podman and podman-compose, Helm, and, once Windows containers are enabled, Docker Desktop and the Windows containers feature. It repeats its fixes until nothing changes. If Windows needs a restart (for example after enabling WSL), Doctor stops, says so and exits with code 3: restart, then run the same command again. Exit code 0 means every check passed.
+
+Windows containers are off on a new install (`platforms: [linux]`). They are switched on automatically the first time you dekompose a chart that has Windows workloads; run Doctor with `--fix` again after that so it sets up Docker. Re-run Doctor any time your environment drifts (e.g. after a Windows update or Docker Desktop upgrade).
 
 ## Configuration defaults
 

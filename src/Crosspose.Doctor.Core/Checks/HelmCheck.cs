@@ -42,7 +42,15 @@ public sealed class HelmCheck : ICheckFix
     {
         if (!await WingetAvailable(runner, cancellationToken))
         {
-            return FixResult.Failure("winget not available; install Helm manually from https://helm.sh/docs/intro/install/");
+            // A new Windows user gets winget only once App Installer is registered for them.
+            await runner.RunAsync("powershell",
+                "-NoProfile -Command \"Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\"",
+                cancellationToken: cancellationToken);
+        }
+
+        if (!await WingetAvailable(runner, cancellationToken))
+        {
+            return await DownloadHelmAsync(logger, cancellationToken);
         }
 
         var result = await runner.RunAsync(
@@ -61,6 +69,47 @@ public sealed class HelmCheck : ICheckFix
         return FixResult.Failure($"winget install Helm.Helm failed: {result.StandardError}");
     }
 
+    internal static string ToolsDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "crosspose", "tools");
+
+    // Without winget, fetch the official release zip, verify its published SHA-256, and put it on the user PATH.
+    private static async Task<FixResult> DownloadHelmAsync(ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            var version = (await http.GetStringAsync("https://get.helm.sh/helm-latest-version", cancellationToken)).Trim();
+            var zipName = $"helm-{version}-windows-amd64.zip";
+            var zipBytes = await http.GetByteArrayAsync($"https://get.helm.sh/{zipName}", cancellationToken);
+            var expected = (await http.GetStringAsync($"https://get.helm.sh/{zipName}.sha256sum", cancellationToken)).Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(zipBytes));
+            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            {
+                logger.LogError("event=doctor.helm.download_checksum_mismatch file={File}", zipName);
+                return FixResult.Failure($"Downloaded {zipName} failed its SHA-256 check; not installed.");
+            }
+
+            Directory.CreateDirectory(ToolsDirectory);
+            using (var archive = new System.IO.Compression.ZipArchive(new MemoryStream(zipBytes)))
+            {
+                var entry = archive.Entries.First(e => e.Name.Equals("helm.exe", StringComparison.OrdinalIgnoreCase));
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, Path.Combine(ToolsDirectory, "helm.exe"), overwrite: true);
+            }
+
+            var userPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? string.Empty;
+            if (!userPath.Split(';').Contains(ToolsDirectory, StringComparer.OrdinalIgnoreCase))
+            {
+                Environment.SetEnvironmentVariable("PATH", string.IsNullOrEmpty(userPath) ? ToolsDirectory : $"{userPath};{ToolsDirectory}", EnvironmentVariableTarget.User);
+            }
+            return FixResult.Success($"Helm {version} installed to {ToolsDirectory} (winget not available).");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
+        {
+            logger.LogError("event=doctor.helm.download_failed error={Error}", ex.Message);
+            return FixResult.Failure($"winget not available and downloading Helm failed: {ex.Message}");
+        }
+    }
+
     private static async Task<bool> WingetAvailable(ProcessRunner runner, CancellationToken token)
     {
         var result = await runner.RunAsync("winget", "--version", cancellationToken: token);
@@ -71,6 +120,8 @@ public sealed class HelmCheck : ICheckFix
     {
         var candidates = new[]
         {
+            // Doctor's own download when winget is unavailable
+            Path.Combine(ToolsDirectory, "helm.exe"),
             // Official installer / winget system-scope
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Helm", "helm.exe"),
             // Chocolatey

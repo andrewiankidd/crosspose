@@ -88,6 +88,12 @@ public sealed class ProcessRunner
             // Merge them in so tools installed to user scope (e.g. winget, Scoop) are found.
             startInfo.Environment["PATH"] = GetAugmentedPath();
 
+            // wsl.exe writes its own messages as UTF-16 unless told otherwise; that read as UTF-8 comes out spaced out.
+            if (string.Equals(Path.GetFileNameWithoutExtension(command), "wsl", StringComparison.OrdinalIgnoreCase))
+            {
+                startInfo.Environment["WSL_UTF8"] = "1";
+            }
+
             if (environment is not null)
             {
                 foreach (var (key, value) in environment)

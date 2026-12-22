@@ -232,22 +232,16 @@ var platformConfig = CrossposeConfigurationStore.Load();
 var gate = PlatformGate.Check(platformConfig.EffectivePlatforms, summary.WindowsServices);
 if (!gate.Allowed)
 {
-    Console.WriteLine($"This chart has Windows workloads ({string.Join(", ", gate.WindowsWorkloads)}), but Windows containers are disabled in {CrossposeConfigurationStore.ConfigPath}.");
-    Console.WriteLine("Enabling them needs Docker Desktop, the Windows containers feature and possibly a reboot.");
-
-    var consent = options.EnableWindows;
-    if (!consent && !Console.IsInputRedirected)
+    if (options.LinuxOnly)
     {
-        Console.Write("Enable Windows containers now? [y/N] ");
-        consent = string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
-    }
-
-    if (!consent)
-    {
-        Console.WriteLine("Re-run with --enable-windows to enable them, or set 'platforms: [linux, windows]' in crosspose.yml.");
+        Console.WriteLine($"This chart has Windows workloads ({string.Join(", ", gate.WindowsWorkloads)}), but Windows containers are disabled in {CrossposeConfigurationStore.ConfigPath} and --linux-only was passed.");
+        Console.WriteLine("Run without --linux-only, or set 'platforms: [linux, windows]' in crosspose.yml, to run them.");
         return 2;
     }
 
+    // The chart needs Windows containers, so turn them on rather than stop: Doctor then sets up Docker on its next run.
+    logger.LogWarning("event=platforms.windows_enabled reason=chart_has_windows_workloads workloads={Workloads} Run Doctor with --fix to set up Docker and Windows containers.",
+        string.Join(",", gate.WindowsWorkloads));
     platformConfig.EnableWindows();
     CrossposeConfigurationStore.Save(platformConfig);
     logger.LogInformation("Windows containers enabled in {Path}.", CrossposeConfigurationStore.ConfigPath);
@@ -310,7 +304,8 @@ static void PrintUsage()
     Console.WriteLine("  --output <dir>       Output folder (default: ./dekompose-outputs).");
     Console.WriteLine("  --compress           Also write a zip of the generated output (default: off).");
     Console.WriteLine("  --infra              Scaffold supporting infrastructure (e.g. MSSQL) and update dependent env vars.");
-    Console.WriteLine("  --enable-windows     Consent to enabling Windows containers when the chart has Windows workloads (non-interactive).");
+    Console.WriteLine("  --linux-only         Do not enable Windows containers when the chart has Windows workloads (exit code 2 instead).");
+    Console.WriteLine("  --enable-windows     Accepted for compatibility; Windows containers are enabled automatically when the chart needs them.");
     Console.WriteLine("  --remap-ports        Remap in-cluster service URLs (service.default.svc) to localhost mappings.");
     Console.WriteLine("  --help               Show this help text.");
     Console.WriteLine("  --version, -v        Show version.");
@@ -363,6 +358,9 @@ static DekomposeOptions ParseArgs(string[] args)
                 break;
             case "--enable-windows":
                 result.EnableWindows = true;
+                break;
+            case "--linux-only":
+                result.LinuxOnly = true;
                 break;
             case "--remap-ports":
                 result.RemapServicePorts = true;
@@ -512,6 +510,7 @@ internal sealed record DekomposeOptions
     public bool IncludeInfraEstimates { get; set; }
     public bool RemapServicePorts { get; set; }
     public bool EnableWindows { get; set; }
+    public bool LinuxOnly { get; set; }
     public bool ShowHelp { get; set; }
     public bool ShowVersion { get; set; }
 }

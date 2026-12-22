@@ -46,59 +46,93 @@ var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offl
     .Where(c => runFixes || !c.AutoFix)
     .ToList();
 
-// Run all checks in parallel; collect results then print/fix in order.
-var checkTasks = checks.Select(async check =>
-{
-    var checkLogger = loggerFactory.CreateLogger(check.Name);
-    using var cts = new CancellationTokenSource(CheckTimeout);
-    CheckResult result;
-    try
-    {
-        result = await check.RunAsync(runner, checkLogger, cts.Token);
-    }
-    catch (OperationCanceledException)
-    {
-        result = CheckResult.Failure($"Check timed out after {CheckTimeout.TotalSeconds:0}s.");
-    }
-    return (check, checkLogger, result);
-}).ToList();
-
-await Task.WhenAll(checkTasks);
-
+const int MaxPasses = 3;
 var failures = 0;
-foreach (var task in checkTasks)
+var rebootNeeded = false;
+for (var pass = 1; pass <= MaxPasses; pass++)
 {
-    var (check, checkLogger, result) = task.Result;
-    if (result.IsSuccessful)
-    {
-        logger.LogInformation("✔ {Name}: {Message}", check.Name, result.Message);
-        continue;
-    }
+    if (pass > 1) logger.LogInformation("Doctor pass {Pass}: re-checking after fixes.", pass);
 
-    failures++;
-    logger.LogWarning("✖ {Name}: {Message}", check.Name, result.Message);
-
-    if (runFixes && check.CanFix)
+    // Run all checks in parallel; collect results then print/fix in order.
+    var checkTasks = checks.Select(async check =>
     {
+        var checkLogger = loggerFactory.CreateLogger(check.Name);
+        return (check, checkLogger, result: await RunCheckAsync(check, checkLogger));
+    }).ToList();
+    await Task.WhenAll(checkTasks);
+
+    failures = 0;
+    var fixedAny = false;
+    foreach (var task in checkTasks)
+    {
+        var (check, checkLogger, result) = task.Result;
+
+        // An earlier fix in this pass (e.g. importing the WSL distro) can change what this check sees.
+        if (!result.IsSuccessful && fixedAny) result = await RunCheckAsync(check, checkLogger);
+
+        if (result.IsSuccessful)
+        {
+            if (pass == 1 || fixedAny) logger.LogInformation("✔ {Name}: {Message}", check.Name, result.Message);
+            continue;
+        }
+
+        failures++;
+        logger.LogWarning("✖ {Name}: {Message}", check.Name, result.Message);
+
+        if (!runFixes || !check.CanFix || rebootNeeded) continue;
+
         logger.LogInformation("Attempting fix for {Name}...", check.Name);
         var fixResult = await check.FixAsync(runner, checkLogger, CancellationToken.None);
         var prefix = fixResult.Succeeded ? "✔" : "✖";
         logger.LogInformation("{Prefix} Fix result: {Message}", prefix, fixResult.Message);
-        if (!fixResult.Succeeded) failures++;
+        if (fixResult.Succeeded)
+        {
+            fixedAny = true;
+            failures--;
+        }
+
+        if (RebootState.IsPending())
+        {
+            rebootNeeded = true;
+            logger.LogWarning("event=doctor.reboot_required after={Name} Windows needs a restart before the remaining checks can pass.", check.Name);
+        }
     }
+
+    if (!runFixes || !fixedAny || rebootNeeded || failures == 0) break;
+}
+
+PersistAdditionalChanges(settings, enabledAdditionals, logger);
+
+if (rebootNeeded)
+{
+    logger.LogWarning("Restart Windows, then run Doctor with --fix again to finish setup.");
+    return 3;
 }
 
 if (failures > 0)
 {
     logger.LogWarning("Doctor completed with {Count} issue(s).", failures);
-    logger.LogInformation("Re-run with --fix to attempt automated remediation.");
-    PersistAdditionalChanges(settings, enabledAdditionals, logger);
+    logger.LogInformation(runFixes
+        ? "Doctor could not fix the issues above; each message says what is still needed."
+        : "Re-run with --fix to attempt automated remediation.");
     return 1;
 }
 
 logger.LogInformation("All checks passed.");
-PersistAdditionalChanges(settings, enabledAdditionals, logger);
 return 0;
+
+async Task<CheckResult> RunCheckAsync(ICheckFix check, ILogger checkLogger)
+{
+    using var cts = new CancellationTokenSource(CheckTimeout);
+    try
+    {
+        return await check.RunAsync(runner, checkLogger, cts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        return CheckResult.Failure($"Check timed out after {CheckTimeout.TotalSeconds:0}s.");
+    }
+}
 
 static void PrintUsage()
 {
