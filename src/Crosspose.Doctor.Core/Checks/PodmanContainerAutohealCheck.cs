@@ -118,7 +118,7 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
             var composeFiles = Directory.GetFiles(deployDir, "docker-compose.*.yml", SearchOption.TopDirectoryOnly)
                 .Where(f => !f.EndsWith(".windows.yml", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => f)
-                .Select(f => $"-f \"{WslRunner.ToWslPath(f)}\"")
+                .Select(f => $"-f '{WslRunner.ToWslPath(f)}'")
                 .ToList();
 
             if (composeFiles.Count == 0)
@@ -129,7 +129,7 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
             }
 
             var fileArgs = string.Join(" ", composeFiles);
-            var projectArg = string.IsNullOrWhiteSpace(container.Project) ? "" : $"-p \"{container.Project}\"";
+            var projectArg = string.IsNullOrWhiteSpace(container.Project) ? "" : $"-p '{container.Project}'";
             // Container was already removed above. Run plain "up -d" (no --force-recreate):
             // podman-compose will see the container is absent and create+start only the missing
             // one, leaving all other running containers untouched and respecting depends_on.

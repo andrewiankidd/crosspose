@@ -63,10 +63,14 @@ public sealed class PodmanCreatedContainerCheck : ICheckFix
                 continue;
             }
 
-            var composeFiles = Directory.GetFiles(deployDir, "docker-compose.*.linux.yml", SearchOption.TopDirectoryOnly)
-                .OrderBy(f => f)
-                .Select(f => $"-f \"{WslRunner.ToWslPath(f)}\"")
-                .ToList();
+            // Same Linux file set as `crosspose up`, so infra services that workloads depend_on are included.
+            List<string> composeFiles;
+            using (var layout = ComposeProjectLoader.Load(deployDir))
+            {
+                composeFiles = layout.LinuxFiles
+                    .Select(f => $"-f '{WslRunner.ToWslPath(f.FullPath)}'")
+                    .ToList();
+            }
 
             if (composeFiles.Count == 0)
             {
@@ -76,13 +80,13 @@ public sealed class PodmanCreatedContainerCheck : ICheckFix
             }
 
             var fileArgs = string.Join(" ", composeFiles);
-            var projectArg = $"-p \"{project}\"";
+            var projectArg = $"-p '{project}'";
             var composeCmd = $"podman-compose --podman-run-args=--replace {projectArg} {fileArgs} up -d";
 
             logger.LogInformation("Starting Created containers for project '{Project}' via compose up.", project);
 
             var up = await wsl.ExecAsync(
-                ["-d", distro, "--", "sh", "-c", composeCmd],
+                ["-d", distro, "--", "sh", "-c", $"\"{composeCmd}\""],
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (up.IsSuccess)
