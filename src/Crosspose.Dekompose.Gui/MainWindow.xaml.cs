@@ -151,6 +151,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    public IReadOnlyList<string> TargetOsChoices { get; } = new[] { "mixed", "linux", "windows" };
+
+    private string _targetOs = "mixed";
+    public string TargetOs
+    {
+        get => _targetOs;
+        set
+        {
+            _targetOs = string.IsNullOrWhiteSpace(value) ? "mixed" : value;
+            OnPropertyChanged(nameof(TargetOs));
+        }
+    }
+
     private string _profilesHint = "Comma-separated chart profiles (from the chart's profiles/); empty renders the chart as is.";
     public string ProfilesHint
     {
@@ -281,6 +294,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
 
             Profiles = App.InitialProfiles ?? string.Empty;
+            TargetOs = App.InitialTargetOs ?? "mixed";
             var awaitingProfiles = ShowProfilesAvailable(preSuppliedChart) && string.IsNullOrWhiteSpace(Profiles);
 
             // Pre-populate dekompose config from sibling file arg
@@ -927,6 +941,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var extra in App.ExtraValuesPaths)
         {
             args += $" --values \"{extra}\"";
+        }
+        if (TargetOs is "linux" or "windows")
+        {
+            args += $" --target-os {TargetOs}";
         }
         if (!string.IsNullOrWhiteSpace(Profiles))
         {
