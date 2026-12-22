@@ -156,7 +156,8 @@ static void PrintUsage()
     Console.WriteLine();
     Console.WriteLine("Deployments:");
     Console.WriteLine("  deployments [list]                   List deployed projects.");
-    Console.WriteLine("  deploy <bundle> [--project <name>]   Deploy a bundle to the deployments directory.");
+    Console.WriteLine("  deploy <bundle> [--project <name>] [--new]");
+    Console.WriteLine("                                       Deploy a bundle; replaces the chart's existing project (dev mounts kept) unless --new.");
     Console.WriteLine("  remove --dir <path>                  Delete a deployment directory.");
     Console.WriteLine();
     Console.WriteLine("Helm charts:");
@@ -606,6 +607,7 @@ async Task<int> DeployAsync(string[] opts)
     string? source = null;
     string? project = null;
     string? version = null;
+    var newCopy = false;
     while (q.Count > 0)
     {
         var t = q.Dequeue();
@@ -613,6 +615,7 @@ async Task<int> DeployAsync(string[] opts)
         {
             case "--project": project = q.Count > 0 ? q.Dequeue() : project; break;
             case "--version": version = q.Count > 0 ? q.Dequeue() : version; break;
+            case "--new": newCopy = true; break;
             default:
                 if (source is null && !t.StartsWith("--")) source = t;
                 break;
@@ -621,7 +624,7 @@ async Task<int> DeployAsync(string[] opts)
     if (string.IsNullOrWhiteSpace(source))
     {
         Console.WriteLine("deploy requires a source path (zip file or directory).");
-        Console.WriteLine("  crosspose deploy <bundle.zip> [--project <name>] [--chart-version <v>]");
+        Console.WriteLine("  crosspose deploy <bundle.zip> [--project <name>] [--version <v>] [--new]");
         return 1;
     }
     var fullSource = Path.GetFullPath(source);
@@ -630,8 +633,9 @@ async Task<int> DeployAsync(string[] opts)
         Console.WriteLine($"Source not found: {fullSource}");
         return 1;
     }
+    var replace = !newCopy;
     if (string.IsNullOrWhiteSpace(project))
-        project = Path.GetFileNameWithoutExtension(fullSource);
+        project = DefinitionDeploymentService.ProjectNameFromBundle(fullSource);
     try
     {
         var deployService = new DefinitionDeploymentService();
@@ -640,7 +644,8 @@ async Task<int> DeployAsync(string[] opts)
             SourcePath = fullSource,
             BaseDirectory = CrossposeEnvironment.DeploymentDirectory,
             ProjectName = project,
-            ChartVersion = version
+            ChartVersion = version,
+            ReplaceExisting = replace
         });
         Console.WriteLine($"Deployed to: {result.TargetPath}");
         return 0;

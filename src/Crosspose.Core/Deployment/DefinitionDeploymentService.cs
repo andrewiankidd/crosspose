@@ -15,6 +15,8 @@ public sealed class DefinitionDeploymentRequest
     public string BaseDirectory { get; init; } = string.Empty;
     public string ProjectName { get; init; } = string.Empty;
     public string? ChartVersion { get; init; }
+    /// <summary>Replace an existing deployment of the same project in place (keeping its dev mounts) instead of adding a numbered copy.</summary>
+    public bool ReplaceExisting { get; init; }
 }
 
 public sealed class DefinitionDeploymentResult
@@ -25,6 +27,10 @@ public sealed class DefinitionDeploymentResult
 
 public sealed class DefinitionDeploymentService
 {
+    /// <summary>Project name for a dekompose bundle: <c>my-chart-3.zip</c> and <c>my-chart.zip</c> are both <c>my-chart</c>.</summary>
+    public static string ProjectNameFromBundle(string bundlePath) =>
+        System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(bundlePath.TrimEnd('\\', '/')), @"-\d+$", string.Empty);
+
     public Task<DefinitionDeploymentResult> PrepareAsync(
         DefinitionDeploymentRequest request,
         CancellationToken cancellationToken = default)
@@ -39,12 +45,19 @@ public sealed class DefinitionDeploymentService
         // Sanitize to compose-compatible name: lowercase, dots/spaces → hyphens, strip invalid chars.
         var projectSegment = SanitizeForCompose(request.ProjectName);
 
-        // Collision handling: append -1, -2, ... if a deployment with this name already exists.
         var targetName = projectSegment;
-        var suffix = 1;
-        while (Directory.Exists(Path.Combine(deploymentRoot, targetName)))
+        if (request.ReplaceExisting)
         {
-            targetName = $"{projectSegment}-{suffix++}";
+            ClearForReplace(Path.Combine(deploymentRoot, targetName));
+        }
+        else
+        {
+            // Collision handling: append -1, -2, ... if a deployment with this name already exists.
+            var suffix = 1;
+            while (Directory.Exists(Path.Combine(deploymentRoot, targetName)))
+            {
+                targetName = $"{projectSegment}-{suffix++}";
+            }
         }
 
         var targetDirectory = Path.Combine(deploymentRoot, targetName);
@@ -81,6 +94,21 @@ public sealed class DefinitionDeploymentService
             TargetPath = targetDirectory,
             Metadata = metadata
         });
+    }
+
+    // Same compose project name means the next `up` updates the running stack in place.
+    private static void ClearForReplace(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        var keep = Path.Combine(directory, "dev", Dev.DevState.FileName);
+        foreach (var file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            if (!string.Equals(Path.GetFullPath(file), Path.GetFullPath(keep), StringComparison.OrdinalIgnoreCase)) File.Delete(file);
+        }
+        foreach (var dir in Directory.GetDirectories(directory, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+        {
+            if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
     }
 
     private static void RegisterPortProxyRequirements(IReadOnlyCollection<PortProxyRequirement> requirements)

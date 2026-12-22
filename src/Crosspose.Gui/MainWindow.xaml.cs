@@ -2071,9 +2071,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var request = new DefinitionDeploymentRequest
         {
             BaseDirectory = CrossposeEnvironment.DeploymentDirectory,
-            ProjectName = entry.Name,
+            ProjectName = DefinitionDeploymentService.ProjectNameFromBundle(entry.FullPath),
             ChartVersion = entry.Version,
-            SourcePath = entry.FullPath
+            SourcePath = entry.FullPath,
+            ReplaceExisting = true
         };
         return _deploymentService.PrepareAsync(request);
     }
