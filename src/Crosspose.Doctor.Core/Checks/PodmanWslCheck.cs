@@ -50,7 +50,8 @@ public sealed class PodmanWslCheck : ICheckFix
     {
         var distro = CrossposeEnvironment.WslDistro;
         var mirror = AlpineRelease.MirrorBase;
-        var installCommand = $"printf '%s\\n' {mirror}/main {mirror}/community > /etc/apk/repositories && apk update && apk upgrade --available && apk add podman nftables";
+        // Stop containers and drop Podman network state first: state written by a newer Podman breaks container DNS after a downgrade.
+        var installCommand = $"(command -v podman >/dev/null && podman stop -a -t 5 >/dev/null 2>&1; podman network prune -f >/dev/null 2>&1; rm -rf /run/containers/networks/aardvark-dns; true) && printf '%s\\n' {mirror}/main {mirror}/community > /etc/apk/repositories && apk update && apk upgrade --available && apk add podman nftables";
         var result = await RunWslAsync(runner, cancellationToken, "-d", distro, "--", "sh", "-c", $"\"{installCommand}\"");
         if (!result.IsSuccess)
         {
@@ -58,7 +59,7 @@ public sealed class PodmanWslCheck : ICheckFix
             return FixResult.Failure($"Failed to install podman inside '{distro}'. {error}");
         }
 
-        return FixResult.Success($"Installed podman and nftables from Alpine {AlpineRelease.Branch} inside the crosspose WSL distro.");
+        return FixResult.Success($"Installed podman and nftables from Alpine {AlpineRelease.Branch} inside the crosspose WSL distro. Running containers were stopped: run crosspose up again.");
     }
 
     private static bool TryParseMajor(string versionLine, out int major)
