@@ -284,6 +284,24 @@ public class ComposeGeneratorPlatformTests : IDisposable
         ServiceDef(outDir, service).TryGetValue("depends_on", out var d) && d is Dictionary<object, object?> map ? map : new();
 
     [Fact]
+    public async Task StartupProbe_BecomesHealthcheckStartPeriod()
+    {
+        var manifest = ApiWithProbe().Replace("\r\n", "\n").Replace("            port: 80", "            port: 80\n          initialDelaySeconds: 10\n        startupProbe:\n          httpGet:\n            path: /ready\n            port: 80\n          failureThreshold: 60\n          periodSeconds: 10\n");
+        var outDir = await RunWithRules(manifest);
+        var health = Assert.IsType<Dictionary<object, object?>>(ServiceDef(outDir, "api-api")["healthcheck"]);
+        Assert.Equal("600s", health["start_period"]);
+    }
+
+    [Fact]
+    public async Task NoStartupProbe_KeepsInitialDelayAsStartPeriod()
+    {
+        var manifest = ApiWithProbe().Replace("\r\n", "\n").Replace("            port: 80", "            port: 80\n          initialDelaySeconds: 10\n");
+        var outDir = await RunWithRules(manifest);
+        var health = Assert.IsType<Dictionary<object, object?>>(ServiceDef(outDir, "api-api")["healthcheck"]);
+        Assert.Equal("10s", health["start_period"]);
+    }
+
+    [Fact]
     public async Task SyncWave_LaterJobWaitsForEarlierWorkloadsHealthy_AcrossFiles()
     {
         var outDir = await RunWithRules(string.Join("\n---\n", ApiWithProbe(), WaveJob("api-db-schema", -5), WaveJob("register", 10)));
