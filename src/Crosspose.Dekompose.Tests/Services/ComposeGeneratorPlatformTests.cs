@@ -200,6 +200,94 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Assert.Contains("service_completed_successfully", compose);
     }
 
+    private static string WaveJob(string name, int wave) => $$"""
+        apiVersion: batch/v1
+        kind: Job
+        metadata:
+          name: {{name}}
+          annotations:
+            argocd.argoproj.io/sync-wave: "{{wave}}"
+        spec:
+          template:
+            spec:
+              nodeSelector:
+                kubernetes.io/os: linux
+              containers:
+              - name: {{name}}
+                image: {{name}}:latest
+        """;
+
+    private static string ApiWithProbe() => """
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: api
+        spec:
+          selector:
+            matchLabels:
+              app: api
+          template:
+            metadata:
+              labels:
+                app: api
+            spec:
+              nodeSelector:
+                kubernetes.io/os: linux
+              containers:
+              - name: api
+                image: api:latest
+                readinessProbe:
+                  httpGet:
+                    path: /live
+                    port: 80
+        """;
+
+    private static Dictionary<object, object?> ServiceDef(string outDir, string service)
+    {
+        var deserializer = new YamlDotNet.Serialization.DeserializerBuilder().Build();
+        var seen = new List<string>();
+        foreach (var file in Directory.GetFiles(outDir, "docker-compose.*.yml"))
+        {
+            var root = deserializer.Deserialize<Dictionary<object, object?>>(File.ReadAllText(file));
+            if (root?["services"] is Dictionary<object, object?> services && services.TryGetValue(service, out var def))
+                return (Dictionary<object, object?>)def!;
+            if (root?["services"] is Dictionary<object, object?> all) seen.AddRange(all.Keys.Select(k => k.ToString()!));
+        }
+        throw new Xunit.Sdk.XunitException($"service {service} not found in {string.Join(",", seen)}");
+    }
+
+    private static Dictionary<object, object?> DependsOn(string outDir, string service) =>
+        ServiceDef(outDir, service).TryGetValue("depends_on", out var d) && d is Dictionary<object, object?> map ? map : new();
+
+    [Fact]
+    public async Task SyncWave_LaterJobWaitsForEarlierWorkloadsHealthy_AcrossFiles()
+    {
+        var outDir = await RunWithRules(string.Join("\n---\n", ApiWithProbe(), WaveJob("api-db-schema", -5), WaveJob("register", 10)));
+        var deps = DependsOn(outDir, "register-register");
+        var api = Assert.IsType<Dictionary<object, object?>>(deps["api-api"]);
+        Assert.Equal("service_healthy", api["condition"]);
+        Assert.Equal("service_completed_successfully", ((Dictionary<object, object?>)deps["api-db-schema"]!)["condition"]);
+        Assert.False(DependsOn(outDir, "api-db-schema").ContainsKey("register-register"));
+    }
+
+    [Fact]
+    public async Task SyncWave_WorkloadDoesNotWaitForLaterWaveJobInItsOwnFile()
+    {
+        var outDir = await RunWithRules(string.Join("\n---\n", ApiWithProbe(), WaveJob("api-db-schema", -5), WaveJob("api-register", 10)));
+        var apiDeps = DependsOn(outDir, "api-api");
+        Assert.True(apiDeps.ContainsKey("api-db-schema"));
+        Assert.False(apiDeps.ContainsKey("api-register"));
+        Assert.Equal("service_healthy", ((Dictionary<object, object?>)DependsOn(outDir, "api-register")["api-api"]!)["condition"]);
+    }
+
+    [Fact]
+    public async Task SyncWave_Absent_KeepsJobsBeforeWorkloads()
+    {
+        var outDir = await RunWithRules(AppWithSchemaJob("linux"));
+        Assert.True(DependsOn(outDir, "app-app").ContainsKey("app-schema"));
+        Assert.Empty(DependsOn(outDir, "app-schema"));
+    }
+
     [Fact]
     public async Task InitContainer_AppWaitsForItToComplete()
     {

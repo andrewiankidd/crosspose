@@ -164,8 +164,10 @@ public sealed class ComposeGenerator
                         break;
                     }
 
+                    var syncWave = ReadSyncWave(doc);
                     foreach (var svc in services)
                     {
+                        svc.Wave = syncWave;
                         if (!byWorkload.TryGetValue(svc.Workload, out var osMap))
                         {
                             osMap = new Dictionary<string, List<ComposeService>>(StringComparer.OrdinalIgnoreCase);
@@ -192,6 +194,7 @@ public sealed class ComposeGenerator
         Directory.CreateDirectory(outputDirectory);
 
         RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
+        AddSyncWaveDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
 
         foreach (var workloadKvp in byWorkload)
         {
@@ -863,10 +866,9 @@ public sealed class ComposeGenerator
 
     private string BuildComposeYaml(List<ComposeService> services, string networkName, bool isWindows, HashSet<string>? infraWithHealthcheck = null, IReadOnlyDictionary<string, List<string>>? networkAliases = null)
     {
-        var jobNames = services
+        var jobs = services
             .Where(s => s.IsJob && !s.IsInitContainer)
-            .Select(s => s.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToList();
 
         var initContainerNames = services
             .Where(s => s.IsInitContainer)
@@ -907,11 +909,14 @@ public sealed class ComposeGenerator
             var depMap = new Dictionary<string, object?>();
             // Non-job services depend on job services (schema migrations etc.) in the same file.
             // podman-compose 1.x ignores the condition; the Crosspose orchestrator's start gate enforces it for Linux files.
+            // A job in a later Argo CD sync wave runs after this service instead (see AddSyncWaveDependencies).
             if (!svc.IsJob)
             {
-                foreach (var job in jobNames)
-                    depMap[job] = new Dictionary<string, object?> { ["condition"] = "service_completed_successfully" };
+                foreach (var job in jobs.Where(j => j.Wave <= svc.Wave))
+                    depMap[job.Name] = new Dictionary<string, object?> { ["condition"] = "service_completed_successfully" };
             }
+            foreach (var (dep, condition) in svc.WaveDependsOn.Where(d => !depMap.ContainsKey(d.Key)))
+                depMap[dep] = new Dictionary<string, object?> { ["condition"] = condition };
             // All services (including other jobs) wait for init containers to finish populating shared volumes.
             if (!svc.IsInitContainer)
             {
@@ -1501,6 +1506,24 @@ public sealed class ComposeGenerator
         return new Dictionary<string, object?> { [networkName] = new Dictionary<string, object?> { ["aliases"] = aliases } };
     }
 
+    private static int ReadSyncWave(Dictionary<string, object?> doc) =>
+        int.TryParse(GetString(doc, "metadata", "annotations", "argocd.argoproj.io/sync-wave"), out var wave) ? wave : 0;
+
+    // Argo CD starts a sync wave only once every earlier wave is healthy; compose gets the same order for jobs in a later wave
+    // (a later-wave job that calls an API must not run before that API is up). Same OS only: each OS runs its own compose project.
+    private static void AddSyncWaveDependencies(List<ComposeService> all)
+    {
+        foreach (var job in all.Where(s => s.IsJob && !s.IsInitContainer))
+        {
+            foreach (var dep in all.Where(s => !s.IsInitContainer && s.Wave < job.Wave && !ReferenceEquals(s, job)
+                                               && string.Equals(s.Os, job.Os, StringComparison.OrdinalIgnoreCase)))
+            {
+                job.WaveDependsOn[dep.Name] = dep.IsJob ? "service_completed_successfully"
+                    : dep.Healthcheck is not null ? "service_healthy" : "service_started";
+            }
+        }
+    }
+
     private sealed class ComposeService
     {
         public string Name { get; set; } = string.Empty;
@@ -1512,6 +1535,10 @@ public sealed class ComposeGenerator
         public List<string> Volumes { get; set; } = new();
         public List<string> ExtraHosts { get; set; } = new();
         public HashSet<string> DependsOn { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>argocd.argoproj.io/sync-wave of the source workload (0 when absent).</summary>
+        public int Wave { get; set; }
+        /// <summary>Earlier-wave services this job must wait for, with their compose condition.</summary>
+        public Dictionary<string, string> WaveDependsOn { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? Restart { get; set; } = "unless-stopped";
         public bool IsJob { get; set; }
         /// <summary>True for K8s init containers converted to run-once compose services.</summary>
