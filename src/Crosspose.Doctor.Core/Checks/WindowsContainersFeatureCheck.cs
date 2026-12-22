@@ -42,6 +42,6 @@ public sealed class WindowsContainersFeatureCheck : ICheckFix
         if (!result.IsSuccess)
             return FixResult.Failure($"Failed to enable Windows Containers feature: {result.StandardError.Trim()}");
 
-        return FixResult.Failure("Windows Containers and Hyper-V features enabled. A system restart is required before Docker can switch to Windows containers mode.");
+        return FixResult.Success("Windows Containers and Hyper-V features enabled. A system restart is required before Docker can switch to Windows containers mode.");
     }
 }

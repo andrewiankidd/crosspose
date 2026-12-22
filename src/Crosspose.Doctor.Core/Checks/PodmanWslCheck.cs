@@ -59,7 +59,7 @@ public sealed class PodmanWslCheck : ICheckFix
             return FixResult.Failure($"Failed to install podman inside '{distro}'. {error}");
         }
 
-        return FixResult.Success($"Installed podman and nftables from Alpine {AlpineRelease.Branch} inside the crosspose WSL distro. Running containers were stopped: run crosspose up again.");
+        return FixResult.Success($"Installed podman and nftables from Alpine {AlpineRelease.Branch} inside the crosspose WSL distro. If containers were running they were stopped: run crosspose up again.");
     }
 
     private static bool TryParseMajor(string versionLine, out int major)
