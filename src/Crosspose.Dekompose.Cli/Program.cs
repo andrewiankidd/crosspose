@@ -161,10 +161,25 @@ if (renderedManifestPath is null && options.ChartPath is not null)
 
     if (options.Profiles.Count > 0)
     {
+        if (!Directory.Exists(options.ChartPath) && !File.Exists(options.ChartPath))
+        {
+            var helmClient = new Crosspose.Core.Orchestration.HelmClient(runner, loggerFactory.CreateLogger("helm"));
+            await helmClient.EnsureHelmAsync();
+            var pulled = await helmClient.PullAsync(options.ChartPath, options.ChartVersion, Path.Combine(targetOutputDirectory, "_chart"));
+            if (pulled is null)
+            {
+                logger.LogError("event=dekompose.profile.chart_pull_failed chart={Chart} version={Version} --profile reads profiles/ from the chart, and pulling it failed; sign in to the registry (helm registry login) and retry.", options.ChartPath, options.ChartVersion);
+                return 1;
+            }
+            logger.LogInformation("Pulled {Chart} to {Path} to read its profiles.", options.ChartPath, pulled);
+            options.ChartPath = pulled;
+            options.ChartVersion = null;
+        }
+
         var profilesDir = Path.Combine(targetOutputDirectory, "_profiles");
         if (!ChartProfiles.TryMaterialize(options.ChartPath, profilesDir))
         {
-            logger.LogError("--profile needs a local chart directory or .tgz that contains profiles/profiles.yaml; pull the chart first for OCI references.");
+            logger.LogError("event=dekompose.profile.no_catalog chart={Chart} --profile needs a chart that contains profiles/profiles.yaml.", options.ChartPath);
             return 1;
         }
 

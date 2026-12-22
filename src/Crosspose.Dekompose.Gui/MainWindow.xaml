@@ -201,6 +201,23 @@
                               Margin="24,0,0,0"
                               IsChecked="{Binding RemapServicePorts, Mode=TwoWay}"
                               Foreground="{DynamicResource TextPrimary}" />
+                    <TextBlock Text="Profiles"
+                               Margin="24,0,8,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimary}" />
+                    <TextBox x:Name="ProfilesText"
+                             Width="160"
+                             Text="{Binding Profiles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="{Binding ProfilesHint}"
+                             Background="{DynamicResource InputBackground}"
+                             Foreground="{DynamicResource TextPrimary}"
+                             BorderBrush="{DynamicResource InputBorder}" />
+                    <TextBlock Text="{Binding ProfilesHint}"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               MaxWidth="360"
+                               Foreground="{DynamicResource TextMuted}" />
                 </StackPanel>
             </Grid>
 

@@ -8,6 +8,8 @@ public partial class App : Application
     public static string? InitialChartPath { get; private set; }
     public static string? InitialValuesPath { get; private set; }
     public static string? InitialDekomposeConfigPath { get; private set; }
+    public static List<string> ExtraValuesPaths { get; } = new();
+    public static string? InitialProfiles { get; private set; }
     public static bool AutoRun { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -38,7 +40,14 @@ public partial class App : Application
                     break;
                 case "--values":
                 case "-v":
-                    if (queue.Count > 0) values = queue.Dequeue();
+                    if (queue.Count > 0)
+                    {
+                        var next = queue.Dequeue();
+                        if (values is null) values = next; else ExtraValuesPaths.Add(next);
+                    }
+                    break;
+                case "--profile":
+                    if (queue.Count > 0) InitialProfiles = queue.Dequeue();
                     break;
                 case "--dekompose-config":
                     if (queue.Count > 0) dekomposeConfig = queue.Dequeue();
