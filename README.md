@@ -46,6 +46,9 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- `
   --dekompose-config cross-platform-hello/crosspose/dekompose.yml `
   --infra --remap-ports --compress
 
+# 3b) The chart has Windows workloads, so step 3 enabled Windows containers; let Doctor set up Docker for them (run elevated)
+dotnet run --project src/Crosspose.Doctor.Cli -- --fix
+
 # 4) Deploy the latest bundle to a versioned project directory
 dotnet run --project src/Crosspose.Cli -- deploy (Get-ChildItem $env:APPDATA\crosspose\dekompose-outputs\*.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 
