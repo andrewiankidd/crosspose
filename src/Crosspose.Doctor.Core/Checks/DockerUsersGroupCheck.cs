@@ -16,8 +16,11 @@ public sealed class DockerUsersGroupCheck : ICheckFix
     public async Task<CheckResult> RunAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
     {
         var username = CurrentUserName();
+        // Compare SIDs: a local account is listed as MACHINE\user, which never equals the bare user name.
+        var sid = OperatingSystem.IsWindows() ? System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value : null;
+        var match = sid is null ? $".Name -contains '{username}'" : $".SID.Value -contains '{sid}'";
         var result = await runner.RunAsync("powershell",
-            $"-NoProfile -NonInteractive -Command \"(Get-LocalGroupMember -Group 'docker-users' -ErrorAction SilentlyContinue).Name -contains '{username}'\"",
+            $"-NoProfile -NonInteractive -Command \"(Get-LocalGroupMember -Group 'docker-users' -ErrorAction SilentlyContinue){match}\"",
             cancellationToken: cancellationToken);
 
         var output = result.StandardOutput.Trim();
@@ -46,7 +49,7 @@ public sealed class DockerUsersGroupCheck : ICheckFix
             return FixResult.Failure($"Failed to add {username} to docker-users: {result.StandardError.Trim()}");
         }
 
-        return FixResult.Success($"{username} added to docker-users group.");
+        return FixResult.Success($"{username} added to docker-users group; it applies from the next sign-in.");
     }
 
     private static string CurrentUserName()
