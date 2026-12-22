@@ -49,6 +49,8 @@ var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offl
 const int MaxPasses = 3;
 var failures = 0;
 var rebootNeeded = false;
+// A fresh machine often has a restart pending already (Windows Update); that alone must not stop setup.
+var rebootPendingAtStart = RebootState.IsPending();
 for (var pass = 1; pass <= MaxPasses; pass++)
 {
     if (pass > 1) logger.LogInformation("Doctor pass {Pass}: re-checking after fixes.", pass);
@@ -68,7 +70,7 @@ for (var pass = 1; pass <= MaxPasses; pass++)
         var (check, checkLogger, result) = task.Result;
 
         // An earlier fix in this pass (e.g. importing the WSL distro) can change what this check sees.
-        if (!result.IsSuccessful && fixedAny) result = await RunCheckAsync(check, checkLogger);
+        if (!result.IsSuccessful && fixedAny && !rebootNeeded) result = await RunCheckAsync(check, checkLogger);
 
         if (result.IsSuccessful)
         {
@@ -91,7 +93,7 @@ for (var pass = 1; pass <= MaxPasses; pass++)
             failures--;
         }
 
-        if (RebootState.IsPending())
+        if (RebootState.IsPending() && (!rebootPendingAtStart || !fixResult.Succeeded))
         {
             rebootNeeded = true;
             logger.LogWarning("event=doctor.reboot_required after={Name} Windows needs a restart before the remaining checks can pass.", check.Name);
@@ -103,7 +105,7 @@ for (var pass = 1; pass <= MaxPasses; pass++)
 
 PersistAdditionalChanges(settings, enabledAdditionals, logger);
 
-if (rebootNeeded)
+if (rebootNeeded || (failures > 0 && RebootState.IsPending()))
 {
     logger.LogWarning("Restart Windows, then run Doctor with --fix again to finish setup.");
     return 3;
