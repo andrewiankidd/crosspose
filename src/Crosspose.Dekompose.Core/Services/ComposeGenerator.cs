@@ -433,7 +433,7 @@ public sealed class ComposeGenerator
                 Environment = env,
                 Restart = "on-failure",
                 IsJob = string.Equals(kind, "Job", StringComparison.OrdinalIgnoreCase),
-                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq)
+                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq, GetMap(container, "startupProbe"))
             };
             var volumeMounts = BuildVolumes(container, volumes, runtimeContext, outputDirectory, os, configMaps, servicePortMap, remapServicePorts, service.NamedVolumeRefs, serviceWorkloadKey);
             service.Volumes.AddRange(volumeMounts);
@@ -1316,7 +1316,7 @@ public sealed class ComposeGenerator
     /// Returns null if the probe type is not supported or the probe map is missing.
     /// Supported: exec, httpGet (Linux: bash /dev/tcp, Windows: Invoke-WebRequest), tcpSocket (Linux only).
     /// </summary>
-    private static Dictionary<string, object?>? TranslateProbe(Dictionary<string, object?>? probe, string os, List<object?>? containerPorts = null)
+    private static Dictionary<string, object?>? TranslateProbe(Dictionary<string, object?>? probe, string os, List<object?>? containerPorts = null, Dictionary<string, object?>? startupProbe = null)
     {
         if (probe is null) return null;
         var isWindows = string.Equals(os, "windows", StringComparison.OrdinalIgnoreCase);
@@ -1371,7 +1371,13 @@ public sealed class ComposeGenerator
         var timeout = GetInt(probe, "timeoutSeconds");
         if (timeout.HasValue) healthcheck["timeout"] = $"{timeout.Value}s";
 
+        // Kubernetes holds liveness off until the startupProbe passes (up to initialDelay + failureThreshold x period); compose's start_period is that grace.
         var startPeriod = GetInt(probe, "initialDelaySeconds");
+        if (startupProbe is not null)
+        {
+            var budget = (GetInt(startupProbe, "initialDelaySeconds") ?? 0) + (GetInt(startupProbe, "failureThreshold") ?? 3) * (GetInt(startupProbe, "periodSeconds") ?? 10);
+            startPeriod = Math.Max(startPeriod ?? 0, budget);
+        }
         if (startPeriod.HasValue) healthcheck["start_period"] = $"{startPeriod.Value}s";
 
         var retries = GetInt(probe, "failureThreshold");
