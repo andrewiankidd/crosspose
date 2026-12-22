@@ -274,6 +274,9 @@ public class ComposeGeneratorPlatformTests : IDisposable
                 .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"- (\d+):\d+").Select(m => int.Parse(m.Groups[1].Value)))
                 .ToList();
             foreach (var port in ports) held.Add(port);
+            // --compress keeps only the zip of an earlier output.
+            System.IO.Compression.ZipFile.CreateFromDirectory(outDir, outDir + ".zip");
+            Directory.Delete(outDir, recursive: true);
             return string.Join(",", ports);
         }
 
