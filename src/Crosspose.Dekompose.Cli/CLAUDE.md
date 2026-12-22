@@ -10,7 +10,8 @@ Thin CLI entry point for Dekompose. Parses args, reads chart metadata via `TryRe
 
 - `--chart <path>` — Helm chart directory or OCI reference.
 - `--chart-version <v>` — optional chart version for helm.
-- `--values <file>` — optional values.yaml.
+- `--values <file>` — values file; repeat for more (later files win).
+- `--profile <a,b>` — chart profiles from the chart's `profiles/profiles.yaml`; an OCI or repo chart reference is pulled first to read them.
 - `--dekompose-config <file>` — optional dekompose.yml to merge.
 - `--manifest <file>` — pre-rendered manifest (skips helm).
 - `--output <dir>` — output folder.
