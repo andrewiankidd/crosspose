@@ -16,6 +16,16 @@ Crosspose is a migration bridge designed to help teams adopt container technolog
 
 Each phase reduces dependency on Crosspose itself. The **Helm chart is the single source of truth throughout all phases** — the same chart that runs in production drives the local developer environment at every stage.
 
+## Install
+
+On a new machine, open Windows PowerShell as **Administrator** and run:
+
+```powershell
+irm https://raw.githubusercontent.com/andrewiankidd/crosspose/main/bootstrap.ps1 | iex
+```
+
+It installs Git and the .NET 10 SDK if missing, clones crosspose to `%USERPROFILE%\crosspose` and runs Doctor to set up WSL, Podman, Helm and Docker. Restart when asked and run it again. Details: [docs/setup.md](docs/setup.md).
+
 ## Quick start (GUI)
 
 Open your IDE or terminal as **Administrator**, then:
