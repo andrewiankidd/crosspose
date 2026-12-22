@@ -257,12 +257,16 @@ public sealed class ComposeGenerator
                         continue;
 
                     // Forward: Linux services need NAT gateway proxies (Windows → Linux), but only when a Windows service exists to call them
+                    // Remapped URLs address the host port, and container ports collide (every app on 8080), so proxy the host port too.
                     if (_windowsServiceNames.Count > 0 && _linuxServiceNames.Contains(svcName))
-                        runtimeContext.RegisterPortProxyPorts(new[] { portSpec });
+                        runtimeContext.RegisterPortProxyPorts(new[] { portSpec, $"{hp}:{hp}" });
 
                     // Reverse: Windows services need WSL host proxies (Linux → Windows)
                     if (_windowsServiceNames.Contains(svcName))
+                    {
                         runtimeContext.RegisterReversePortProxyPort(cp, hp);
+                        runtimeContext.RegisterReversePortProxyPort(hp, hp);
+                    }
                 }
             }
         }
@@ -2157,7 +2161,6 @@ public sealed class ComposeGenerator
                 // Remap well-known container ports to random high host ports to avoid WSL2 port reservation conflicts.
                 // "1433:1433" becomes e.g. "43210:1433". portproxy then listens on NAT:1433 -> 127.0.0.1:43210.
                 Ports = RemapPorts(definition.Ports, infraPortAllocator);
-                _runtimeContext.RegisterPortProxyPorts(Ports);
                 Volumes = new List<string>(definition.Volumes ?? new List<string>());
                 Healthcheck = definition.Healthcheck is null || definition.Healthcheck.Count == 0
                     ? null
@@ -2166,6 +2169,8 @@ public sealed class ComposeGenerator
                     ? null
                     : new Dictionary<string, object?>(definition.Build, StringComparer.OrdinalIgnoreCase);
                 IsWindows = string.Equals(definition.Os, "windows", StringComparison.OrdinalIgnoreCase);
+                // The NAT gateway proxy reaches Linux infra in WSL; a Windows variant's host port is not there.
+                if (!IsWindows) _runtimeContext.RegisterPortProxyPorts(Ports);
                 OsSegment = string.IsNullOrWhiteSpace(definition.Os)
                     ? "infra"
                     : SanitizeSegment(definition.Os, "infra").ToLowerInvariant();

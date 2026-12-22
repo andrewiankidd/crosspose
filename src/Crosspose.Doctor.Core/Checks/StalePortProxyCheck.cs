@@ -100,10 +100,13 @@ public sealed class StalePortProxyCheck : ICheckFix
             return Array.Empty<PortProxyRule>();
         }
 
+        // A rule a deployment registered is owned by its port-proxy check even while its container is down; removing it makes the two checks fight.
+        var registered = RegisteredRules();
         var candidates = ParsePortProxyRules(proxyResult.StandardOutput)
             .Where(r => r.ConnectAddress.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
                         && r.ConnectPort >= InfraPortMin
-                        && r.ConnectPort <= InfraPortMax)
+                        && r.ConnectPort <= InfraPortMax
+                        && !registered.Contains((r.ListenPort, r.ConnectPort)))
             .ToList();
 
         if (candidates.Count == 0)
@@ -120,6 +123,17 @@ public sealed class StalePortProxyCheck : ICheckFix
         return candidates
             .Where(r => !wslListeners.Contains(r.ConnectPort))
             .ToList();
+    }
+
+    private static HashSet<(int Listen, int Connect)> RegisteredRules()
+    {
+        var rules = new HashSet<(int, int)>();
+        foreach (var key in CrossposeConfigurationStore.Load().Doctor.AdditionalChecks ?? [])
+        {
+            if (PortProxyKey.TryParse(key, out var listen, out var connect, out _))
+                rules.Add((listen, connect));
+        }
+        return rules;
     }
 
     /// <summary>
