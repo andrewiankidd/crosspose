@@ -48,6 +48,19 @@ public class PodmanStartGateTests
     }
 
     [Fact]
+    public void StoppedInProject_OnlyThatProjectsExitedContainers()
+    {
+        const string ps = """
+            [
+              {"Names":["p_api_1"],"State":"exited","Status":"Exited (0)","ExitCode":0,"Labels":{"io.podman.compose.project":"p","io.podman.compose.service":"api"}},
+              {"Names":["p_db_1"],"State":"running","Status":"Up","ExitCode":0,"Labels":{"io.podman.compose.project":"p","io.podman.compose.service":"db"}},
+              {"Names":["q_api_1"],"State":"exited","Status":"Exited (0)","ExitCode":0,"Labels":{"io.podman.compose.project":"q","io.podman.compose.service":"api"}}
+            ]
+            """;
+        Assert.Equal(["p_api_1"], PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(ps), "p"));
+    }
+
+    [Fact]
     public void WaitsForJobToComplete() =>
         Assert.False(Can(C("job", "running"), C("db", "running", "Up (healthy)")));
 

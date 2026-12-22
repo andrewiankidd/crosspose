@@ -3,7 +3,7 @@ using YamlDotNet.Serialization;
 
 namespace Crosspose.Core.Orchestration;
 
-internal sealed record PodmanContainerInfo(string Name, string Service, string State, string Status, int ExitCode);
+internal sealed record PodmanContainerInfo(string Name, string Service, string State, string Status, int ExitCode, string Project = "");
 
 internal sealed record ServiceDependency(string Service, string Condition);
 
@@ -61,7 +61,8 @@ internal static class PodmanStartGate
             var state = item.TryGetProperty("State", out var st) ? st.GetString() ?? "" : "";
             var status = item.TryGetProperty("Status", out var ss) ? ss.GetString() ?? "" : "";
             var exit = item.TryGetProperty("ExitCode", out var ec) && ec.TryGetInt32(out var code) ? code : 0;
-            list.Add(new PodmanContainerInfo(name, service, state, status, exit));
+            var project = labels.ValueKind == JsonValueKind.Object && labels.TryGetProperty("io.podman.compose.project", out var p) ? p.GetString() ?? "" : "";
+            list.Add(new PodmanContainerInfo(name, service, state, status, exit, project));
         }
 
         return list;
@@ -83,6 +84,12 @@ internal static class PodmanStartGate
 
         return true;
     }
+
+    // podman-compose up leaves a project's stopped containers stopped, where docker compose up starts them again.
+    public static IReadOnlySet<string> StoppedInProject(IEnumerable<PodmanContainerInfo> containers, string project) =>
+        containers.Where(c => c.State is "exited" or "stopped" && c.Project.Equals(project, StringComparison.OrdinalIgnoreCase))
+                  .Select(c => c.Name)
+                  .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // Podman refuses to replace a container another container depends on, so recreating a service takes its dependents with it.
     public static IReadOnlyList<string> WithDependents(
