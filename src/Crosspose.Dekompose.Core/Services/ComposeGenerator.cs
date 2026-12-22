@@ -1132,23 +1132,46 @@ public sealed class ComposeGenerator
     // A port our own earlier output of this chart uses is free for us: the running stack holds it.
     private bool PortFree(int port) => _ownPorts.Contains(port) || _isPortAvailable(port);
 
-    private static HashSet<int> PortsFromPreviousOutputs(string outputDirectory)
+    private HashSet<int> PortsFromPreviousOutputs(string outputDirectory)
     {
         var ports = new HashSet<int>();
-        var parent = Path.GetDirectoryName(Path.GetFullPath(outputDirectory));
-        if (parent is null || !Directory.Exists(parent)) return ports;
-        var baseName = Regex.Replace(Path.GetFileName(Path.GetFullPath(outputDirectory)), @"-\d+$", string.Empty);
-        foreach (var dir in Directory.GetDirectories(parent))
+        var full = Path.GetFullPath(outputDirectory);
+        var parent = Path.GetDirectoryName(full);
+        if (parent is null) return ports;
+        var pattern = "^" + Regex.Escape(Regex.Replace(Path.GetFileName(full), @"-\d+$", string.Empty)) + @"(-\d+)?$";
+        bool Ours(string name) => Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase);
+        void Scan(string yaml)
         {
-            var name = Path.GetFileName(dir);
-            if (!Regex.IsMatch(name, "^" + Regex.Escape(baseName) + @"(-\d+)?$", RegexOptions.IgnoreCase)) continue;
-            foreach (var file in Directory.GetFiles(dir, "docker-compose.*.yml"))
+            foreach (Match m in Regex.Matches(yaml, @"^\s*-\s*""?(\d+):\d+", RegexOptions.Multiline))
+                ports.Add(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        try
+        {
+            // --compress removes the output folders, so read earlier zips and deployed copies as well.
+            var roots = new List<string> { parent, CrossposeEnvironment.DeploymentDirectory };
+            foreach (var root in roots.Where(Directory.Exists))
             {
-                foreach (Match m in Regex.Matches(File.ReadAllText(file), @"^\s*-\s*""?(\d+):\d+", RegexOptions.Multiline))
+                foreach (var dir in Directory.GetDirectories(root).Where(d => Ours(Path.GetFileName(d))))
+                    foreach (var file in Directory.GetFiles(dir, "docker-compose.*.yml", SearchOption.AllDirectories))
+                        Scan(File.ReadAllText(file));
+            }
+            if (Directory.Exists(parent))
+            {
+                foreach (var zipPath in Directory.GetFiles(parent, "*.zip").Where(z => Ours(Path.GetFileNameWithoutExtension(z))))
                 {
-                    ports.Add(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+                    using var zip = System.IO.Compression.ZipFile.OpenRead(zipPath);
+                    foreach (var entry in zip.Entries.Where(e => Regex.IsMatch(e.Name, @"^docker-compose\..*\.yml$")))
+                    {
+                        using var reader = new StreamReader(entry.Open());
+                        Scan(reader.ReadToEnd());
+                    }
                 }
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _logger.LogWarning("event=dekompose.ports.previous_read_failed output={Output} error={Error}", outputDirectory, ex.Message);
         }
         return ports;
     }
