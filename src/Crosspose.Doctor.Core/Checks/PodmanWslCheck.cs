@@ -25,6 +25,11 @@ public sealed class PodmanWslCheck : ICheckFix
             var firstLine = string.IsNullOrWhiteSpace(result.StandardOutput)
                 ? "podman is available inside WSL."
                 : result.StandardOutput.Trim().Split(Environment.NewLine)[0];
+            if (TryParseMajor(firstLine, out var major) && major > AlpineRelease.MaxPodmanMajor)
+            {
+                logger.LogWarning("event=doctor.podman.version_unsupported distro={Distro} version={Version}", distro, firstLine);
+                return CheckResult.Failure($"{firstLine} inside '{distro}' publishes ports without a listener, so Windows localhost cannot reach Linux containers. Fix pins the distro to Alpine {AlpineRelease.Branch} (Podman {AlpineRelease.MaxPodmanMajor}).");
+            }
             // netavark needs nft for every container network; without it containers stay in Created.
             var nft = await RunWslAsync(runner, cancellationToken, "-d", distro, "--", "sh", "-c", "\"command -v nft\"");
             if (!nft.IsSuccess)
@@ -44,7 +49,8 @@ public sealed class PodmanWslCheck : ICheckFix
     public async Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
     {
         var distro = CrossposeEnvironment.WslDistro;
-        var installCommand = "apk update && apk add podman nftables";
+        var mirror = AlpineRelease.MirrorBase;
+        var installCommand = $"printf '%s\\n' {mirror}/main {mirror}/community > /etc/apk/repositories && apk update && apk upgrade --available && apk add podman nftables";
         var result = await RunWslAsync(runner, cancellationToken, "-d", distro, "--", "sh", "-c", $"\"{installCommand}\"");
         if (!result.IsSuccess)
         {
@@ -52,7 +58,15 @@ public sealed class PodmanWslCheck : ICheckFix
             return FixResult.Failure($"Failed to install podman inside '{distro}'. {error}");
         }
 
-        return FixResult.Success("Installed podman and nftables inside the crosspose WSL distro.");
+        return FixResult.Success($"Installed podman and nftables from Alpine {AlpineRelease.Branch} inside the crosspose WSL distro.");
+    }
+
+    private static bool TryParseMajor(string versionLine, out int major)
+    {
+        major = 0;
+        var token = versionLine.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? string.Empty;
+        var dot = token.IndexOf('.');
+        return dot > 0 && int.TryParse(token[..dot], out major);
     }
 
     private static Task<ProcessResult> RunWslAsync(ProcessRunner runner, CancellationToken cancellationToken, params string[] args)
