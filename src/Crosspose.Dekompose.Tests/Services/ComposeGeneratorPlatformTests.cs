@@ -203,7 +203,7 @@ public class ComposeGeneratorPlatformTests : IDisposable
     [Fact]
     public async Task InitContainer_AppWaitsForItToComplete()
     {
-        var manifest = AppWithSchemaJob("linux").Replace("      containers:\n      - name: app", "      initContainers:\n      - name: seed\n        image: seed:latest\n      containers:\n      - name: app");
+        var manifest = AppWithSchemaJob("linux").Replace("\r\n", "\n").Replace("      containers:\n      - name: app", "      initContainers:\n      - name: seed\n        image: seed:latest\n      containers:\n      - name: app");
         var outDir = await RunWithRules(manifest);
         var compose = string.Concat(Directory.GetFiles(outDir, "docker-compose.*.linux.yml").Select(File.ReadAllText));
         Assert.Matches(@"seed:\s*\r?\n\s*condition: service_completed_successfully", compose);
