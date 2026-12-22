@@ -14,6 +14,7 @@ using Crosspose.Core.Diagnostics;
 using Crosspose.Core.Logging;
 using Crosspose.Core.Logging.Internal;
 using Crosspose.Core.Sources;
+using Crosspose.Dekompose.Core.Services;
 using Crosspose.Doctor.Core.Checks;
 using Crosspose.Ui;
 
@@ -139,6 +140,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    private string _profiles = string.Empty;
+    public string Profiles
+    {
+        get => _profiles;
+        set
+        {
+            _profiles = value;
+            OnPropertyChanged(nameof(Profiles));
+        }
+    }
+
+    private string _profilesHint = "Comma-separated chart profiles (from the chart's profiles/); empty renders the chart as is.";
+    public string ProfilesHint
+    {
+        get => _profilesHint;
+        set
+        {
+            _profilesHint = value;
+            OnPropertyChanged(nameof(ProfilesHint));
+        }
+    }
+
     private bool _remapServicePorts;
     public bool RemapServicePorts
     {
@@ -257,6 +280,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 _logger.LogInformation("Pre-loaded values from {Path}", preSuppliedValues);
             }
 
+            Profiles = App.InitialProfiles ?? string.Empty;
+            var awaitingProfiles = ShowProfilesAvailable(preSuppliedChart) && string.IsNullOrWhiteSpace(Profiles);
+
             // Pre-populate dekompose config from sibling file arg
             var preSuppliedDekomposeConfig = App.InitialDekomposeConfigPath;
             if (!string.IsNullOrWhiteSpace(preSuppliedDekomposeConfig) && File.Exists(preSuppliedDekomposeConfig))
@@ -283,9 +309,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
             }
 
-            if (App.AutoRun)
+            if (App.AutoRun && !awaitingProfiles)
             {
                 await RunDekomposeAsync(autoClose: true);
+            }
+            else if (awaitingProfiles)
+            {
+                StatusMessage = "This chart has profiles: enter the ones you want, then press Dekompose.";
+                ProfilesText.Focus();
             }
             return;
         }
@@ -830,7 +861,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void OnDekomposeClick(object sender, RoutedEventArgs e)
     {
-        await RunDekomposeAsync(autoClose: false);
+        await RunDekomposeAsync(autoClose: App.AutoRun);
     }
 
     private async Task RunDekomposeAsync(bool autoClose)
@@ -893,6 +924,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             args += $" --dekompose-config \"{DekomposeFilePath}\"";
         }
+        foreach (var extra in App.ExtraValuesPaths)
+        {
+            args += $" --values \"{extra}\"";
+        }
+        if (!string.IsNullOrWhiteSpace(Profiles))
+        {
+            args += $" --profile \"{Profiles.Trim()}\"";
+        }
         if (CompressOutput)
         {
             args += " --compress";
@@ -935,6 +974,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             ClearBusy();
             if (tempValuesToClean is not null)
                 try { File.Delete(tempValuesToClean); } catch { /* best effort */ }
+        }
+    }
+
+    private bool ShowProfilesAvailable(string chartPath)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"crosspose-profiles-{Guid.NewGuid():N}");
+        try
+        {
+            if (!ChartProfiles.TryMaterialize(chartPath, dir)) return false;
+            var catalog = ProfileCatalog.Parse(File.ReadAllText(Path.Combine(dir, ChartProfiles.CatalogFileName)));
+            ProfilesHint = $"Available: {string.Join(", ", catalog.Names.Order())}";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "event=dekompose.gui.profiles_unreadable chart={Chart}", chartPath);
+            return false;
+        }
+        finally
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
         }
     }
 
