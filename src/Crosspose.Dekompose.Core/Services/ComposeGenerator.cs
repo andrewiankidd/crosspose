@@ -23,6 +23,7 @@ public sealed class ComposeGenerator
 
     private readonly ILogger<ComposeGenerator> _logger;
     private Random _rand = new();
+    private HashSet<int> _ownPorts = new();
     private readonly HashSet<int> _usedPorts = new();
     private readonly HashSet<int> _usedInfraPorts = new();
     private readonly HashSet<string> _windowsServiceNames = new(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +75,7 @@ public sealed class ComposeGenerator
 
         // Same chart + values => same host ports on every dekompose, so dev URLs survive a re-dekompose.
         _rand = new Random(StableSeed(documents));
+        _ownPorts = PortsFromPreviousOutputs(outputDirectory);
 
         var servicePortMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var converted = new List<ConvertedRecord>();
@@ -1127,6 +1129,30 @@ public sealed class ComposeGenerator
             RegexOptions.IgnoreCase);
     }
 
+    // A port our own earlier output of this chart uses is free for us: the running stack holds it.
+    private bool PortFree(int port) => _ownPorts.Contains(port) || _isPortAvailable(port);
+
+    private static HashSet<int> PortsFromPreviousOutputs(string outputDirectory)
+    {
+        var ports = new HashSet<int>();
+        var parent = Path.GetDirectoryName(Path.GetFullPath(outputDirectory));
+        if (parent is null || !Directory.Exists(parent)) return ports;
+        var baseName = Regex.Replace(Path.GetFileName(Path.GetFullPath(outputDirectory)), @"-\d+$", string.Empty);
+        foreach (var dir in Directory.GetDirectories(parent))
+        {
+            var name = Path.GetFileName(dir);
+            if (!Regex.IsMatch(name, "^" + Regex.Escape(baseName) + @"(-\d+)?$", RegexOptions.IgnoreCase)) continue;
+            foreach (var file in Directory.GetFiles(dir, "docker-compose.*.yml"))
+            {
+                foreach (Match m in Regex.Matches(File.ReadAllText(file), @"^\s*-\s*""?(\d+):\d+", RegexOptions.Multiline))
+                {
+                    ports.Add(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+        }
+        return ports;
+    }
+
     private static int StableSeed(IEnumerable<Dictionary<string, object?>> documents)
     {
         unchecked
@@ -1155,7 +1181,7 @@ public sealed class ComposeGenerator
         do
         {
             port = _rand.Next(min, max);
-        } while (!_isPortAvailable(port) || !_usedPorts.Add(port));
+        } while (!PortFree(port) || !_usedPorts.Add(port));
         return port;
     }
 
@@ -1167,7 +1193,7 @@ public sealed class ComposeGenerator
         do
         {
             port = _rand.Next(min, max);
-        } while (!_isPortAvailable(port) || !_usedInfraPorts.Add(port) || _usedPorts.Contains(port));
+        } while (!PortFree(port) || !_usedInfraPorts.Add(port) || _usedPorts.Contains(port));
         return port;
     }
 

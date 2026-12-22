@@ -258,6 +258,31 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task HostPorts_ReusedWhileThePreviousStackStillHoldsThem()
+    {
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, AppWithSqlEnv("app", "linux"));
+        var held = new HashSet<int>();
+
+        async Task<string> PortsOf(string name)
+        {
+            var outDir = Path.Combine(_tempDir, "outputs", name);
+            Directory.CreateDirectory(outDir);
+            await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance, port => !held.Contains(port))
+                .GenerateAsync(manifest, outDir, "test-net", true, true, [MssqlBothOs()], CancellationToken.None);
+            var ports = Directory.GetFiles(outDir, "docker-compose.*.yml").OrderBy(Path.GetFileName)
+                .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"- (\d+):\d+").Select(m => int.Parse(m.Groups[1].Value)))
+                .ToList();
+            foreach (var port in ports) held.Add(port);
+            return string.Join(",", ports);
+        }
+
+        var first = await PortsOf("chart");
+        Assert.NotEmpty(first);
+        Assert.Equal(first, await PortsOf("chart-1"));
+    }
+
+    [Fact]
     public async Task InfraVariants_WindowsWorkloadUsesWindowsVariant()
     {
         var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlBothOs());
