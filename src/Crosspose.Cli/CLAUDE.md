@@ -13,7 +13,7 @@ Unified CLI for container operations and compose orchestration across Docker Des
 - `compose <action> [--dir <path>] [--workload <name>] [-d] [--project <name>] [-- <extra>]` — orchestrate compose across both platforms.
 - `up|down|restart|stop|start|logs|top [args...]` — shorthand for `compose <action>`.
 - `remove --dir <path>` — delete a deployment directory (opposite of `deploy`).
-- `deploy <bundle.zip> [--project <name>] [--version <v>]` — extract a compose bundle and register it as a deployment.
+- `deploy <bundle.zip> [--project <name>] [--version <v>] [--new]` — extract a compose bundle as a deployment. The project is the chart name (`my-chart-3.zip` → `my-chart`) and an existing one is replaced in place, keeping dev mounts; `--new` adds a numbered copy instead.
 
 ### Dev mode
 - `dev ls|mount|unmount|debug|reload|watch [--dir <path>|--project <name>]`: mount local folders over services that have a dev profile (`DevCommand.cs`; logic in `Crosspose.Core.Dev`).

@@ -49,7 +49,7 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- `
 # 3b) The chart has Windows workloads, so step 3 enabled Windows containers; let Doctor set up Docker for them (run elevated)
 dotnet run --project src/Crosspose.Doctor.Cli -- --fix
 
-# 4) Deploy the latest bundle to a versioned project directory
+# 4) Deploy the latest bundle (re-deploying the same chart replaces its project in place)
 dotnet run --project src/Crosspose.Cli -- deploy (Get-ChildItem $env:APPDATA\crosspose\dekompose-outputs\*.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 
 # 5) Bring it up (use the deployment path from step 4 output)
@@ -66,7 +66,7 @@ Once healthy, open the Linux and Windows container ports shown in `ps` output â€
 
 ### Run your own build in the stack (dev mode)
 
-Add a `dev:` profile for a service to the chart's `dekompose.yml` rule, dekompose and deploy again (host ports stay the same), then mount your build output and reload after each change. For the hello chart's Linux service:
+Add a `dev:` profile for a service to the chart's `dekompose.yml` rule, dekompose, deploy and `up` again (same project, same host ports; the running stack is updated in place), then mount your build output and reload after each change. For the hello chart's Linux service:
 
 ```yaml
       dev:
