@@ -26,6 +26,28 @@ public class PodmanStartGateTests
         PodmanStartGate.CanStart("app", PodmanStartGate.ParseDependencies([Compose]), cs);
 
     [Fact]
+    public void WithDependents_AddsServicesThatDependOnTheNamedOnes()
+    {
+        const string chain = """
+            services:
+              db:
+                image: a
+              api:
+                image: b
+                depends_on: [db]
+              register:
+                image: c
+                depends_on:
+                  api:
+                    condition: service_healthy
+              other:
+                image: d
+            """;
+        var result = PodmanStartGate.WithDependents(["db"], PodmanStartGate.ParseDependencies([chain]));
+        Assert.Equal(["db", "api", "register"], result);
+    }
+
+    [Fact]
     public void WaitsForJobToComplete() =>
         Assert.False(Can(C("job", "running"), C("db", "running", "Up (healthy)")));
 
