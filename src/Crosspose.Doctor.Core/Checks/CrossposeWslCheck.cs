@@ -19,12 +19,12 @@ public sealed class CrossposeWslCheck : ICheckFix
     private const string DefaultTargetDistro = "crosspose-data";
     private const string DefaultUser = "crossposeuser";
     private const string DefaultPass = "crossposepassword";
-    private const string ReleasesBaseUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/";
-    private const string LatestReleasesManifestUrl = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/latest-releases.yaml";
+    private const string ReleasesBaseUrl = AlpineRelease.MirrorBase + "/releases/x86_64/";
+    private const string LatestReleasesManifestUrl = AlpineRelease.MirrorBase + "/releases/x86_64/latest-releases.yaml";
     private const string MiniRootTitle = "Mini root filesystem";
     private const string MiniRootFlavor = "alpine-minirootfs";
     private const string TargetArch = "x86_64";
-    private const string RootFsRelativePath = @"wsl\cache\alpine-rootfs.tar";
+    private const string RootFsRelativePath = @"wsl\cache\alpine-rootfs-" + AlpineRelease.Branch + ".tar";
     private const string VhdxFileName = "ext4.vhdx";
 
     public string Name => "crosspose-wsl-instance";
