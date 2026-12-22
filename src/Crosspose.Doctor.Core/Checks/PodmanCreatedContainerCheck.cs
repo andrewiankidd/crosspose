@@ -92,7 +92,8 @@ public sealed class PodmanCreatedContainerCheck : ICheckFix
             }
             else
             {
-                logger.LogWarning("Compose up failed for project '{Project}': {Error}", project, up.StandardError);
+                var upError = string.IsNullOrWhiteSpace(up.StandardError) ? up.StandardOutput : up.StandardError;
+                logger.LogWarning("event=doctor.podman_created.compose_up_failed project={Project} exit={Exit} error={Error}", project, up.ExitCode, upError.Trim());
                 failed.Add(project!);
             }
         }
