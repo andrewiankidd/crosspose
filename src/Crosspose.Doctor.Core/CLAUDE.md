@@ -30,6 +30,7 @@ DockerCompose, DockerRunning, DockerWindowsMode, HnsNatHealth, OrphanedDockerNet
 ## Additional Checks (enabled via config or `--enable-additional`)
 
 - `azure-acr-auth-win:<registry>` / `azure-acr-auth-lin:<registry>` — ACR auth for Windows/Linux (RequiresConnectivity, AutoFix).
+- `lan-expose:<port>@<source CIDR>` — exposes a published port on the LAN addresses to a source range (AutoFix).
 - `port-proxy:<listenPort>:<connectPort>@<network>` — Windows `netsh` port proxy for Docker↔WSL bridging (AutoFix).
 
 ## Offline Mode

@@ -84,6 +84,10 @@ public static class CheckCatalog
                     checks.Add(new AzureAcrAuthWinCheck(registry));
                 }
             }
+            else if (LanExposeCheck.TryParse(key, out var exposePort, out var allowFrom))
+            {
+                checks.Add(new LanExposeCheck(exposePort, allowFrom));
+            }
             else if (PortProxyKey.TryParse(key, out var listenPort, out var connectPort, out var network))
             {
                 checks.Add(new PortProxyCheck(listenPort, connectPort, network));

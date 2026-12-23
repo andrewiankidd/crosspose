@@ -101,6 +101,7 @@ Doctor automatically honors the list saved in `crosspose.yml`:
 
 - `azure-cli` - always on.
 - `azure-acr-auth-win:<registry>` / `azure-acr-auth-lin:<registry>` - tracked per registry automatically when you add them via the GUIs.
+- `lan-expose:<port>@<source CIDR>` - add by hand to let other machines reach a published stack port (for example `lan-expose:35500@10.250.0.0/16`). The Doctor fix adds a `netsh interface portproxy` from each LAN IPv4 address to `127.0.0.1:<port>` and an inbound firewall rule limited to the source range; the range is required.
 - `port-proxy:<listenPort>:<connectPort>@<network>` - created by Dekompose whenever an infra definition exposes a Windows host port. The Doctor fix wires up `netsh interface portproxy` plus a firewall rule so Windows containers can reach Podman services.
 
 You can author these keys manually or rely on Crosspose.Dekompose / Crosspose.Dekompose.Gui, which call `DoctorCheckRegistrar.EnsureChecks(...)` after each run.
