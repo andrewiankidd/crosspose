@@ -47,6 +47,53 @@ internal static class PodmanStartGate
         return result;
     }
 
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> ParseRestartAfter(IEnumerable<string> composeYamls)
+    {
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        var deserializer = new DeserializerBuilder().Build();
+        foreach (var yaml in composeYamls)
+        {
+            var root = deserializer.Deserialize<Dictionary<object, object?>>(yaml);
+            if (root is null || !root.TryGetValue("services", out var servicesObj) || servicesObj is not Dictionary<object, object?> services)
+                continue;
+            foreach (var (nameObj, defObj) in services)
+            {
+                if (nameObj?.ToString() is not { } name || defObj is not Dictionary<object, object?> def) continue;
+                if (def.TryGetValue("x-crosspose-restart-after", out var after) && after is List<object?> list)
+                    result[name] = list.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList();
+            }
+        }
+        return result;
+    }
+
+    // A trigger counts once it has been seen unfinished in this up and then finishes, so a job left over from an earlier up does not fire it.
+    public static IReadOnlyList<string> DueRestarts(
+        IReadOnlyDictionary<string, IReadOnlyList<string>> restartAfter,
+        IReadOnlyCollection<PodmanContainerInfo> containers,
+        ISet<string> triggersSeenUnfinished,
+        ISet<string> restarted)
+    {
+        foreach (var c in containers.Where(c => c.State is not ("exited" or "stopped")))
+            triggersSeenUnfinished.Add(c.Service);
+        var due = new List<string>();
+        foreach (var (service, triggers) in restartAfter)
+        {
+            if (restarted.Contains(service)) continue;
+            var fired = triggers.Any(t => triggersSeenUnfinished.Contains(t)
+                && containers.Any(c => c.Service.Equals(t, StringComparison.OrdinalIgnoreCase) && c.State is "exited" or "stopped"));
+            if (fired && containers.Any(c => c.Service.Equals(service, StringComparison.OrdinalIgnoreCase) && c.State == "running"))
+                due.Add(service);
+        }
+        return due;
+    }
+
+    public static bool AwaitingRestartTrigger(
+        IReadOnlyDictionary<string, IReadOnlyList<string>> restartAfter,
+        IReadOnlyCollection<PodmanContainerInfo> containers,
+        ISet<string> restarted) =>
+        restartAfter.Any(kv => !restarted.Contains(kv.Key) && kv.Value.Any(t =>
+            containers.Any(c => c.Service.Equals(t, StringComparison.OrdinalIgnoreCase) && c.State is not ("exited" or "stopped"))));
+
     public static IReadOnlyList<PodmanContainerInfo> ParseContainers(string psJson)
     {
         var list = new List<PodmanContainerInfo>();

@@ -210,8 +210,10 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
                 var id = item.TryGetProperty("Id", out var idProp) ? idProp.GetString() : null;
 
                 string? project = null;
+                var isJob = false;
                 if (item.TryGetProperty("Labels", out var labels) && labels.ValueKind == JsonValueKind.Object)
                 {
+                    isJob = labels.TryGetProperty("crosspose.job", out var job) && string.Equals(job.GetString(), "true", StringComparison.OrdinalIgnoreCase);
                     foreach (var label in labels.EnumerateObject())
                     {
                         if (label.NameEquals("com.docker.compose.project"))
@@ -222,7 +224,7 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
                     }
                 }
 
-                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(id)) continue;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(id) || isJob) continue;
 
                 stuck.Add(new StuckContainer(name, id, project, restartCount));
             }
@@ -234,7 +236,7 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
 
         if (stuck.Count == 0) return stuck;
 
-        // One-shot jobs (no restart policy) exiting non-zero are failed jobs, not restart loops; removing them leaves them Created.
+        // One-shot jobs (crosspose.job label, or no restart policy on older renders) exiting non-zero are failed jobs, not restart loops; removing them leaves them Created.
         var inspect = await wsl.ExecAsync(
             ["-d", distro, "--", "podman", "inspect", "--format", "{{.Id}}|{{.HostConfig.RestartPolicy.Name}}", .. stuck.Select(c => c.Id)],
             cancellationToken: cancellationToken).ConfigureAwait(false);

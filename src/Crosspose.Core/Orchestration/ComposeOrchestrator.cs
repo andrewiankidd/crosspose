@@ -215,6 +215,7 @@ public sealed class ComposeOrchestrator
             args.Add(Quote(AdaptPathForRunner(runner, overlay)));
         }
 
+        var baseArgs = args.ToList();
         if (podmanForceRecreate)
         {
             args.Add("up");
@@ -274,7 +275,18 @@ public sealed class ComposeOrchestrator
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var composeTask = runner.ExecAsync(args, env, cancellationToken);
             var dependencies = LoadDependencies(files);
-            var hcTask = RunPodmanHealthcheckDriverAsync(dependencies, stopped, composeTask, hcCts.Token);
+            var restartAfter = LoadRestartAfter(files);
+            // Recreated rather than restarted: images whose startup rewrites files in place do not start a second time.
+            Func<string, Task> recreate = async service =>
+            {
+                var targets = PodmanStartGate.WithDependents([service], dependencies);
+                _logger.LogInformation("Recreating {Service} because a service it restarts after has finished: {Targets}", service, string.Join(", ", targets));
+                var result = await runner.ExecAsync([.. baseArgs, "up", "--force-recreate", "--no-deps", "-d", "--no-start", .. targets], env, cancellationToken).ConfigureAwait(false);
+                if (!result.IsSuccess)
+                    _logger.LogWarning("event=compose.podman.restart_after_failed service={Service} error={Error}", service,
+                        string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput.Trim() : result.StandardError.Trim());
+            };
+            var hcTask = RunPodmanHealthcheckDriverAsync(dependencies, restartAfter, recreate, stopped, composeTask, hcCts.Token);
             var composeResult = await composeTask.ConfigureAwait(false);
             try { await hcTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
             return new PlatformCommandResult("podman", composeResult);
@@ -457,6 +469,19 @@ public sealed class ComposeOrchestrator
         }
     }
 
+    private IReadOnlyDictionary<string, IReadOnlyList<string>> LoadRestartAfter(IReadOnlyList<ComposeFileEntry> files)
+    {
+        try
+        {
+            return PodmanStartGate.ParseRestartAfter(files.Select(f => System.IO.File.ReadAllText(f.FullPath)));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("event=compose.podman.restart_after_parse_failed error={Error}", ex.Message);
+            return new Dictionary<string, IReadOnlyList<string>>();
+        }
+    }
+
     private async Task<HashSet<string>> StoppedPodmanContainersAsync(string projectName, CancellationToken cancellationToken)
     {
         var result = await new WslRunner(_processRunner).ExecAsync(
@@ -474,6 +499,8 @@ public sealed class ComposeOrchestrator
 
     private async Task RunPodmanHealthcheckDriverAsync(
         IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> dependencies,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> restartAfter,
+        Func<string, Task> recreate,
         HashSet<string> stoppedToStart,
         Task composeTask,
         CancellationToken cancellationToken)
@@ -482,6 +509,9 @@ public sealed class ComposeOrchestrator
         var distro = Configuration.CrossposeEnvironment.WslDistro;
         var lastProgress = DateTime.UtcNow;
         var lastStates = string.Empty;
+        var triggersSeenUnfinished = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var restarted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var awaitingRestart = false;
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -523,6 +553,14 @@ public sealed class ComposeOrchestrator
                                     : startResult.StandardError);
                         }
                     }
+
+                    foreach (var service in PodmanStartGate.DueRestarts(restartAfter, containers, triggersSeenUnfinished, restarted))
+                    {
+                        restarted.Add(service);
+                        await recreate(service).ConfigureAwait(false);
+                        anyCreated = true;
+                    }
+                    awaitingRestart = PodmanStartGate.AwaitingRestartTrigger(restartAfter, containers, restarted);
                 }
 
                 // Run healthchecks for any running containers still in "starting" state.
@@ -541,7 +579,7 @@ public sealed class ComposeOrchestrator
                     }
                 }
 
-                if (composeTask.IsCompleted && !anyCreated) break;
+                if (composeTask.IsCompleted && !anyCreated && !awaitingRestart) break;
                 // Waiting containers keep the driver alive while their dependencies still change state (long migrations).
                 if (composeTask.IsCompleted && DateTime.UtcNow - lastProgress > PodmanDriverIdleTimeout)
                 {
