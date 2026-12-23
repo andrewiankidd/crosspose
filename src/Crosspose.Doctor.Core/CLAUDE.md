@@ -23,7 +23,7 @@ Task<FixResult> FixAsync(ProcessRunner, ILogger, CancellationToken);
 
 ## Built-in Checks (CheckCatalog order)
 
-DockerCompose, DockerRunning, DockerWindowsMode, HnsNatHealth, OrphanedDockerNetwork, OrphanedPodmanNetwork (AutoFix), StalePortProxyConfig, WSL, WslMemoryLimit, WslNetworkingMode, StalePortProxy, StaleFirewallRule (AutoFix), Sudo, CrossposeWsl, PodmanWsl, PodmanCgroup, PodmanComposeWsl, PodmanAuthPersist (AutoFix), Helm, AzureCli (RequiresConnectivity), PodmanHealthcheckRunner (AutoFix), PodmanCreatedContainer (AutoFix), PodmanContainerAutoheal (AutoFix), WslToWindowsFirewall (AutoFix).
+DockerCompose, DockerRunning, DockerWindowsMode, HnsNatHealth, OrphanedDockerNetwork, OrphanedPodmanNetwork (AutoFix), StalePortProxyConfig, WSL, WslMemoryLimit, WslNetworkingMode, StalePortProxy, StaleFirewallRule (AutoFix), Sudo, CrossposeWsl, PodmanWsl, PodmanCgroup, PodmanComposeWsl, PodmanDockerComposeProvider, PodmanApiSocket (AutoFix), PodmanAuthPersist (AutoFix, also fills ~/.docker/config.json), Helm, AzureCli (RequiresConnectivity), PodmanHealthcheckRunner (AutoFix), PodmanCreatedContainer (AutoFix), PodmanContainerAutoheal (AutoFix), WslToWindowsFirewall (AutoFix).
 
 `WslCheck` uses internal cancellation timeouts and a 3-stage fix: `wsl --shutdown` (15s) → `net stop WslService/LxssManager` (15s) → `taskkill wslservice.exe/wsl.exe` (10s) → `wsl --install`.
 

@@ -42,6 +42,8 @@ public static class CheckCatalog
             new PodmanWslCheck(),
             new PodmanCgroupCheck(),
             new PodmanComposeWslCheck(),
+            new PodmanDockerComposeProviderCheck(),
+            new PodmanApiSocketCheck(),
             new PodmanAuthPersistCheck(),
             new OrphanedPodmanNetworkCheck(),
 

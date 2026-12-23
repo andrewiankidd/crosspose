@@ -93,6 +93,10 @@ public sealed class ComposeWslConfiguration
     /// <summary>Opt-in: make the distro's vhdx sparse. WSL marks sparse VHDs unsafe (they can corrupt host NTFS and the distro's ext4).</summary>
     [YamlMember(Alias = "sparse-disk")]
     public bool? SparseDisk { get; set; }
+
+    /// <summary>Compose provider podman uses in the distro: docker-compose (default) or podman-compose.</summary>
+    [YamlMember(Alias = "compose-provider")]
+    public string? ComposeProvider { get; set; }
 }
 
 public sealed class DoctorConfiguration
