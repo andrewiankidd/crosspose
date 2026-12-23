@@ -556,6 +556,18 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task RestartAfter_IsEmittedAsAnExtensionFieldOnTheServiceOnly()
+    {
+        var rule = new DekomposeRuleSet { Match = "*", RestartAfter = { ["api-api"] = new List<string> { "worker-worker", " worker-worker ", "" } } };
+
+        var outDir = await RunWithRules(Workload("api", "linux", 80) + "\n---\n" + Workload("worker", "linux", 8080), rule);
+
+        var api = File.ReadAllText(Path.Combine(outDir, "docker-compose.api.linux.yml")).Replace("\r\n", "\n");
+        Assert.Contains("x-crosspose-restart-after:\n    - worker-worker\n", api);
+        Assert.DoesNotContain("x-crosspose-restart-after", File.ReadAllText(Path.Combine(outDir, "docker-compose.worker.linux.yml")));
+    }
+
+    [Fact]
     public async Task InfraWithInlineDockerfile_IsEmittedAsRealDockerfile()
     {
         var rule = new DekomposeRuleSet

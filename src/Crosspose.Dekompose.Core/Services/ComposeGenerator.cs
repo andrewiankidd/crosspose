@@ -218,7 +218,7 @@ public sealed class ComposeGenerator
                     }
                 }
                 var composePath = Path.Combine(outputDirectory, $"docker-compose.{workload}.{os}.yml");
-                var yaml = BuildComposeYaml(osKvp.Value, networkName, osIsWindows, runtimeContext.InfraWithHealthcheck, runtimeContext.NetworkAliases);
+                var yaml = BuildComposeYaml(osKvp.Value, networkName, osIsWindows, runtimeContext.InfraWithHealthcheck, runtimeContext.NetworkAliases, runtimeContext.RestartAfter);
                 await File.WriteAllTextAsync(composePath, yaml, cancellationToken);
                 _logger.LogInformation("Wrote {Path} with {Count} services", composePath, osKvp.Value.Count);
             }
@@ -874,7 +874,7 @@ public sealed class ComposeGenerator
         }
     }
 
-    private string BuildComposeYaml(List<ComposeService> services, string networkName, bool isWindows, HashSet<string>? infraWithHealthcheck = null, IReadOnlyDictionary<string, List<string>>? networkAliases = null)
+    private string BuildComposeYaml(List<ComposeService> services, string networkName, bool isWindows, HashSet<string>? infraWithHealthcheck = null, IReadOnlyDictionary<string, List<string>>? networkAliases = null, IReadOnlyDictionary<string, List<string>>? restartAfter = null)
     {
         var jobs = services
             .Where(s => s.IsJob && !s.IsInitContainer)
@@ -896,6 +896,15 @@ public sealed class ComposeGenerator
             if (!string.IsNullOrWhiteSpace(svc.Restart))
             {
                 definition["restart"] = svc.Restart;
+            }
+            // Lets Doctor tell a finished or failed one-shot job from a service stuck restarting.
+            if (svc.IsJob)
+            {
+                definition["labels"] = new Dictionary<string, object?> { ["crosspose.job"] = "true" };
+            }
+            if (restartAfter is not null && restartAfter.TryGetValue(svc.Name, out var after) && after.Count > 0)
+            {
+                definition["x-crosspose-restart-after"] = after;
             }
 
             // K8s command → compose entrypoint; K8s args → compose command.
@@ -1595,6 +1604,7 @@ public sealed class ComposeGenerator
         private readonly HashSet<string> _windowsWorkloads;
         private readonly HashSet<string> _keepLoopbackEnv = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<string>> _restartAfter = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
@@ -1618,6 +1628,7 @@ public sealed class ComposeGenerator
         public bool KeepsLoopback(string envName) => _keepLoopbackEnv.Contains(envName);
 
         public IReadOnlyDictionary<string, List<string>> NetworkAliases => _networkAliases;
+        public IReadOnlyDictionary<string, List<string>> RestartAfter => _restartAfter;
 
         public bool IsWindowsWorkload(string workload) =>
             _windowsWorkloads.Any(pattern => workload.StartsWith(pattern, StringComparison.OrdinalIgnoreCase));
@@ -1660,6 +1671,14 @@ public sealed class ComposeGenerator
                         context._sharedInfra[infraName.Trim()] = owner.Trim().ToLowerInvariant();
                 foreach (var keep in rule.KeepLoopbackEnv)
                     context._keepLoopbackEnv.Add(keep);
+                foreach (var (service, triggers) in rule.RestartAfter)
+                {
+                    if (!context._restartAfter.TryGetValue(service, out var merged))
+                        context._restartAfter[service] = merged = new List<string>();
+                    foreach (var trigger in triggers ?? new List<string>())
+                        if (!string.IsNullOrWhiteSpace(trigger) && !merged.Contains(trigger.Trim(), StringComparer.OrdinalIgnoreCase))
+                            merged.Add(trigger.Trim());
+                }
                 foreach (var (service, aliases) in rule.NetworkAliases)
                 {
                     if (!context._networkAliases.TryGetValue(service, out var merged))

@@ -81,6 +81,14 @@ public sealed class DekomposeRuleSet
     /// </summary>
     [YamlMember(Alias = "dev")]
     public Dictionary<string, DekomposeDevService> Dev { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Services to restart once, keyed by compose service name, after any of the listed services finishes during an up.
+    /// For a service that reads state at startup that a later job writes, such as routes a registration job adds.
+    /// Written to the compose file as <c>x-crosspose-restart-after</c>.
+    /// </summary>
+    [YamlMember(Alias = "restart-after")]
+    public Dictionary<string, List<string>> RestartAfter { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class DekomposeDevService
