@@ -24,7 +24,7 @@ dotnet run --project src/Crosspose.Doctor.Cli -- --platform linux
 |------|-------------|
 | `--fix` | Run `FixAsync` on each failed check that supports it |
 | `--enable-additional` | Load `doctor.additional-checks` from `crosspose.yml` |
-| `--platform <linux\|windows\|both>` | Check only these container platforms for this run; overrides `platforms` in `crosspose.yml` without saving it. An unknown value exits 2. |
+| `--platform <linux\|windows\|both>` | Check only these container platforms for this run. Without it, Doctor uses the platforms the workloads need (compose files of deployed projects and the newest dekompose output), falling back to `platforms` in `crosspose.yml` when there are none. Not saved; an unknown value exits 2. |
 
 ## Exit codes
 - `0` — all checks passed.

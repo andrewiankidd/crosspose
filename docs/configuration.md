@@ -54,7 +54,9 @@ compose:
     # wsl --export/--import (no admin; needs free space about equal to the disk's data plus 2 GB).
     sparse-disk: false
 
-# Container platforms in use (linux, windows)
+# Container platforms in use (linux, windows). Doctor registers checks for the platforms the workloads use:
+# the compose files of deployed projects plus the newest dekompose output. This setting is the fallback
+# before anything is dekomposed or deployed; `Crosspose.Doctor.Cli --platform` overrides both for one run.
 platforms: [linux]
 
 # Suppress connectivity-requiring Doctor checks (Azure CLI, ACR auth)
