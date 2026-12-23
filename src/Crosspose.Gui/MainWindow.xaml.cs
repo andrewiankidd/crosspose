@@ -330,7 +330,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _doctorMonitor?.Dispose();
         _checkResults.Clear();
         var settings = DoctorSettings.Load();
-        var checks = CheckCatalog.LoadAll(settings.AdditionalChecks, offlineMode: settings.OfflineMode);
+        var checks = CheckCatalog.LoadAll(settings.AdditionalChecks, offlineMode: settings.OfflineMode, platforms: settings.Platforms);
         _doctorMonitor = new DoctorMonitor(checks, _doctorRunner, _loggerFactory);
         _doctorMonitor.CheckUpdated += OnDoctorCheckUpdated;
         _doctorMonitor.AutoFixApplied += OnDoctorAutoFixApplied;

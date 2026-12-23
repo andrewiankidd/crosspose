@@ -49,6 +49,7 @@ var runner = new ProcessRunner(loggerFactory.CreateLogger<ProcessRunner>());
 
 if (settings.OfflineMode)
     logger.LogInformation("Offline mode active — connectivity checks (Azure CLI, ACR auth) suppressed.");
+logger.LogInformation("Checking platforms {Platforms} (from {Source}).", platforms, platformOverride is null ? settings.PlatformsSource : "--platform");
 
 // When --fix is passed, include AutoFix checks so autoheal runs in the script/CLI path too.
 // Without --fix, AutoFix checks are excluded — they depend on persistent state (cooldown
