@@ -13,6 +13,7 @@ Crosspose.Doctor.Core is the prerequisite checker and fixer for the Crosspose to
 - WSL networking mode (mirrored vs NAT).
 - Stale port proxy rules (high-port rules with no WSL listener).
 - Podman and podman-compose inside WSL (including cgroup v2 support).
+- Podman registry sign-ins that would not survive a WSL restart: a plain `podman login` writes to the runtime auth file on tmpfs, so Doctor copies those entries into the persistent `~/.config/containers/auth.json` (owner-only), which Podman also reads. It reports registries by name only and never prints the credentials.
 - Helm 3.
 - Azure CLI (for ACR auth workflows — skipped in offline mode).
 

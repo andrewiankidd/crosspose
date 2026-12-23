@@ -42,6 +42,7 @@ public static class CheckCatalog
             new PodmanWslCheck(),
             new PodmanCgroupCheck(),
             new PodmanComposeWslCheck(),
+            new PodmanAuthPersistCheck(),
             new OrphanedPodmanNetworkCheck(),
 
             // --- Port proxy / firewall (StalePortProxyCheck queries listeners inside the distro) ---
