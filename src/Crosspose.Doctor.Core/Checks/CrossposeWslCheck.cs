@@ -160,15 +160,82 @@ public sealed class CrossposeWslCheck : ICheckFix
     private static async Task<bool> EnsureSparseStateAsync(ProcessRunner runner, ILogger logger, string distroName, bool wantSparse, CancellationToken cancellationToken)
     {
         if (DiskMatchesSparseSetting(wantSparse, GetVhdxPath(distroName))) return true;
-        if (!wantSparse) return await SetSparseAsync(runner, logger, distroName, "false", cancellationToken) && DiskMatchesSparseSetting(false, GetVhdxPath(distroName));
+        if (!wantSparse) return await ReclaimAsNonSparseAsync(runner, logger, distroName, cancellationToken) && DiskMatchesSparseSetting(false, GetVhdxPath(distroName));
         return await SetSparseAsync(runner, logger, distroName, "true --allow-unsafe", cancellationToken) && IsDiskSparse(distroName);
     }
 
-    private static async Task<bool> SetSparseAsync(ProcessRunner runner, ILogger logger, string distroName, string sparseArgs, CancellationToken cancellationToken)
+    private const long ReclaimMarginBytes = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>Export/import needs room for a tar as large as the disk's allocated data, plus a margin.</summary>
+    public static bool HasRoomForReclaim(long allocatedBytes, long freeBytes) => freeBytes >= allocatedBytes + ReclaimMarginBytes;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetCompressedFileSizeW(string fileName, out uint fileSizeHigh);
+
+    /// <summary>Bytes the file occupies on disk (less than its length when sparse); falls back to the length.</summary>
+    public static long GetAllocatedBytes(string path)
+    {
+        if (!File.Exists(path)) return 0;
+        if (OperatingSystem.IsWindows())
+        {
+            var low = GetCompressedFileSizeW(path, out var high);
+            if (low != uint.MaxValue || System.Runtime.InteropServices.Marshal.GetLastWin32Error() == 0)
+                return ((long)high << 32) | low;
+        }
+        return new FileInfo(path).Length;
+    }
+
+    // `--set-sparse false` allocates the vhdx's full virtual length; export/import writes only the data and needs no admin.
+    private static async Task<bool> ReclaimAsNonSparseAsync(ProcessRunner runner, ILogger logger, string distroName, CancellationToken cancellationToken)
+    {
+        var vhdx = GetVhdxPath(distroName);
+        var distroDir = Path.GetDirectoryName(vhdx)!;
+        var allocated = GetAllocatedBytes(vhdx);
+        var free = new DriveInfo(Path.GetPathRoot(distroDir)!).AvailableFreeSpace;
+        if (!HasRoomForReclaim(allocated, free))
+        {
+            logger.LogWarning("event=doctor.crosspose_wsl.reclaim_no_space distro={Distro} allocated_bytes={Allocated} free_bytes={Free}", distroName, allocated, free);
+            return false;
+        }
+
+        await StopContainersAndTerminateAsync(runner, distroName, cancellationToken);
+        var tar = Path.Combine(Path.GetDirectoryName(distroDir)!, $"{distroName}-reclaim.tar");
+        File.Delete(tar);
+        var export = await runner.RunAsync("wsl", $"--export {distroName} \"{tar}\"", cancellationToken: cancellationToken);
+        var list = export.IsSuccess && File.Exists(tar) && new FileInfo(tar).Length > 0
+            ? await runner.RunAsync("tar", $"-tf \"{tar}\"", cancellationToken: cancellationToken)
+            : null;
+        if (list is null || !list.IsSuccess)
+        {
+            logger.LogWarning("event=doctor.crosspose_wsl.reclaim_export_failed distro={Distro} exit={Exit}", distroName, list?.ExitCode ?? export.ExitCode);
+            File.Delete(tar);
+            return false;
+        }
+
+        await runner.RunAsync("wsl", $"--unregister {distroName}", cancellationToken: cancellationToken);
+        Directory.CreateDirectory(distroDir);
+        var import = await runner.RunAsync("wsl", $"--import {distroName} \"{distroDir}\" \"{tar}\" --version 2", cancellationToken: cancellationToken);
+        if (!import.IsSuccess)
+        {
+            logger.LogError("event=doctor.crosspose_wsl.reclaim_import_failed distro={Distro} exit={Exit} export={Tar} Re-import it with: wsl --import {Distro2} \"{Dir}\" \"{Tar2}\" --version 2", distroName, import.ExitCode, tar, distroName, distroDir, tar);
+            return false;
+        }
+
+        File.Delete(tar);
+        logger.LogInformation("Reclaimed '{Distro}': vhdx now {Bytes} bytes and not sparse.", distroName, new FileInfo(vhdx).Length);
+        return true;
+    }
+
+    private static async Task StopContainersAndTerminateAsync(ProcessRunner runner, string distroName, CancellationToken cancellationToken)
     {
         // Stop containers and flush before terminating: stopping WSL under running containers has zeroed podman's storage.
         await runner.RunAsync("wsl", $"-d {distroName} -u root -e sh -c \"podman stop -a -t 30 >/dev/null 2>&1; sync\"", cancellationToken: cancellationToken);
         await runner.RunAsync("wsl", $"--terminate {distroName}", cancellationToken: cancellationToken);
+    }
+
+    private static async Task<bool> SetSparseAsync(ProcessRunner runner, ILogger logger, string distroName, string sparseArgs, CancellationToken cancellationToken)
+    {
+        await StopContainersAndTerminateAsync(runner, distroName, cancellationToken);
         var result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse {sparseArgs}", cancellationToken: cancellationToken);
         if (!result.IsSuccess)
         {

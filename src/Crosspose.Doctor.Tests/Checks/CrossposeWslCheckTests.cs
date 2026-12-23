@@ -83,4 +83,37 @@ public class CrossposeWslCheckTests
         }
         finally { File.Delete(path); }
     }
+
+    [Theory]
+    [InlineData(5L << 30, 8L << 30, true)]
+    [InlineData(5L << 30, 6L << 30, false)]
+    [InlineData(0L, 2L << 30, true)]
+    public void HasRoomForReclaim_NeedsAllocatedBytesPlusMargin(long allocated, long free, bool expected)
+    {
+        Assert.Equal(expected, CrossposeWslCheck.HasRoomForReclaim(allocated, free));
+    }
+
+    [Fact]
+    public void GetAllocatedBytes_MissingFile_IsZero()
+    {
+        Assert.Equal(0, CrossposeWslCheck.GetAllocatedBytes(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vhdx")));
+    }
+
+    [Fact]
+    public void GetAllocatedBytes_SparseFileWithHole_IsLessThanLength()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var p = Process.Start(new ProcessStartInfo("fsutil", $"sparse setflag \"{path}\"") { CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!)
+            {
+                p.WaitForExit();
+                if (p.ExitCode != 0) return;
+            }
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Write)) fs.SetLength(64L << 20);
+            Assert.True(CrossposeWslCheck.GetAllocatedBytes(path) < 64L << 20);
+        }
+        finally { File.Delete(path); }
+    }
 }

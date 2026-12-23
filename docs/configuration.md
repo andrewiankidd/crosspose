@@ -50,7 +50,8 @@ compose:
     password: crossposepassword
     # Opt-in, default false: make the distro's ext4.vhdx sparse so freed space goes back to the host.
     # WSL marks sparse VHDs unsafe (they can corrupt host NTFS and the distro's ext4); with this off,
-    # Doctor's crosspose-wsl-instance check reports a sparse disk and its fix turns sparse off.
+    # Doctor's crosspose-wsl-instance check reports a sparse disk and its fix rewrites it non-sparse by
+    # wsl --export/--import (no admin; needs free space about equal to the disk's data plus 2 GB).
     sparse-disk: false
 
 # Container platforms in use (linux, windows)
