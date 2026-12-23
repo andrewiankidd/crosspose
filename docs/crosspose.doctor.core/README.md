@@ -24,6 +24,7 @@ Additional checks live under `doctor.additional-checks` in `crosspose.yml`. Thes
 
 - `azure-acr-auth-win:<registry>`: Docker Desktop logged in to ACR on Windows (skipped in offline mode).
 - `azure-acr-auth-lin:<registry>`: Podman logged in inside WSL (skipped in offline mode).
+- `lan-expose:<port>@<source CIDR>`: other machines in the source range reach a published port through each LAN address (portproxy to localhost plus a scoped firewall rule).
 - `port-proxy:<listenPort>:<connectPort>@<network>`: Windows NAT forwards a port to `127.0.0.1:<connectPort>`.
 
 Port proxy checks are generated when infra ports are exposed in Dekompose outputs. The check verifies `netsh interface portproxy` entries and the firewall rule for the NAT gateway.
