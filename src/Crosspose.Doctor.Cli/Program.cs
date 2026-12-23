@@ -30,6 +30,18 @@ if (args.Any(a => a is "-v" or "--version"))
     PrintVersion();
     return 0;
 }
+var platformArg = ParseOptionValue(args, "--platform");
+ContainerPlatforms? platformOverride = null;
+if (platformArg.Present)
+{
+    platformOverride = ContainerPlatformSettings.ParseCliValue(platformArg.Value);
+    if (platformOverride is null)
+    {
+        Console.Error.WriteLine($"event=doctor.cli.invalid_platform value={platformArg.Value ?? "(missing)"} Use --platform linux, windows or both.");
+        return 2;
+    }
+}
+var platforms = platformOverride ?? settings.Platforms;
 
 using var loggerFactory = CrossposeLoggerFactory.Create(LogLevel.Information);
 var logger = loggerFactory.CreateLogger("crosspose.doctor");
@@ -42,7 +54,7 @@ if (settings.OfflineMode)
 // Without --fix, AutoFix checks are excluded — they depend on persistent state (cooldown
 // counters) that only accumulates correctly in the long-running GUI DoctorMonitor.
 var CheckTimeout = TimeSpan.FromSeconds(90);
-var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offlineMode: settings.OfflineMode, platforms: settings.Platforms)
+var checks = Crosspose.Doctor.Core.CheckCatalog.LoadAll(enabledAdditionals, offlineMode: settings.OfflineMode, platforms: platforms)
     .Where(c => runFixes || !c.AutoFix)
     .ToList();
 
@@ -144,6 +156,7 @@ static void PrintUsage()
     Console.WriteLine("  --fix, -f   Attempt to fix issues (best effort).");
     Console.WriteLine("  --enable-additional <key>   Enable additional checks (e.g., azure-cli).");
     Console.WriteLine("     (alias: --enable-optional)");
+    Console.WriteLine("  --platform <linux|windows|both>   Check only these platforms for this run (overrides 'platforms' in crosspose.yml, not saved).");
     Console.WriteLine("  --help      Show this help text.");
     Console.WriteLine("  --version   Show version.");
 }
@@ -152,6 +165,18 @@ static bool LaunchedOutsideShell() => !CrossposeEnvironment.IsShellAvailable;
 
 static void PrintVersion() => Console.WriteLine(GetVersion());
 static string GetVersion() => Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown";
+
+static (bool Present, string? Value) ParseOptionValue(string[] args, string name)
+{
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+            return (true, i + 1 < args.Length ? args[i + 1] : null);
+        if (args[i].StartsWith(name + "=", StringComparison.OrdinalIgnoreCase))
+            return (true, args[i][(name.Length + 1)..]);
+    }
+    return (false, null);
+}
 
 static IEnumerable<string> ParseAdditionalArgs(string[] args)
 {
