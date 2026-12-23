@@ -33,6 +33,13 @@ public class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_ProcessExitsBeforeReadingStdin_ReturnsExitCodeInsteadOfThrowing()
+    {
+        var result = await _runner.RunAsync("cmd", "/c exit /b 3", stdin: new string('x', 4 * 1024 * 1024));
+        Assert.Equal(3, result.ExitCode);
+    }
+
+    [Fact]
     public async Task RunAsync_CapturesStderr()
     {
         var result = await _runner.RunAsync("cmd", "/c echo error_output 1>&2");
