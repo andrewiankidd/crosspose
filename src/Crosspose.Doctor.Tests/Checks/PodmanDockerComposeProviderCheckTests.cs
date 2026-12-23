@@ -77,3 +77,13 @@ public class PodmanDockerComposeProviderCheckTests
         Assert.True(linux.Single(c => c.Name == "podman-api-socket").AutoFix);
     }
 }
+
+public class PodmanCreatedContainerComposeCommandTests
+{
+    [Fact]
+    public void ComposeUpCommand_UsesPodmanComposeVerbWithDockerCompose()
+    {
+        Assert.Equal("podman compose -p 'p' -f 'a.yml' up -d", PodmanCreatedContainerCheck.ComposeUpCommand(true, "-p 'p'", "-f 'a.yml'"));
+        Assert.Equal("podman-compose --podman-run-args=--replace -p 'p' -f 'a.yml' up -d", PodmanCreatedContainerCheck.ComposeUpCommand(false, "-p 'p'", "-f 'a.yml'"));
+    }
+}
