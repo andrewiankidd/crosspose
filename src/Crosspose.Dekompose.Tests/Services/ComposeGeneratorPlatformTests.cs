@@ -542,6 +542,24 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task UrlOverride_WithEnvNames_AppliesOnlyToThoseVariables()
+    {
+        var yaml = AppWithSqlEnv("app", "linux").Replace("        ports:", "        - name: GONE_ROOT\n          value: http://gone.default.svc.cluster.local\n        - name: GONE_REQUIRED\n          value: http://gone.default.svc.cluster.local\n        ports:");
+        var rule = new DekomposeRuleSet { Match = "*", UrlOverrides = { new DekomposeUrlOverride { From = "http://not-deployed", To = "", Env = { " gone_root ", "" } } } };
+
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, yaml);
+        var outDir = Path.Combine(_tempDir, "out");
+        Directory.CreateDirectory(outDir);
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance)
+            .GenerateAsync(manifest, outDir, "test-net", true, true, new[] { rule }, CancellationToken.None);
+
+        var app = string.Concat(Directory.GetFiles(outDir, "docker-compose.app.*.yml").Select(File.ReadAllText));
+        Assert.Contains("GONE_ROOT: \"\"", app);
+        Assert.Contains("GONE_REQUIRED: \"http://not-deployed\"", app);
+    }
+
+    [Fact]
     public async Task NetworkAliases_AreEmittedOnTheServicesNetworkOnly()
     {
         var rule = new DekomposeRuleSet { Match = "*", NetworkAliases = { ["api-api"] = new List<string> { "api.localhost", " api.localhost ", "" } } };

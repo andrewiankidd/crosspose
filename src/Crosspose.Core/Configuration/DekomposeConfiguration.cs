@@ -229,6 +229,10 @@ public sealed class DekomposeUrlOverride
     /// <summary>The replacement value. Use an empty string to blank the URL.</summary>
     [YamlMember(Alias = "to")]
     public string To { get; set; } = string.Empty;
+
+    /// <summary>Env var names the override is limited to; empty applies it to every remapped value.</summary>
+    [YamlMember(Alias = "env")]
+    public List<string> Env { get; set; } = new();
 }
 
 public sealed class DekomposeInfraDefinition
