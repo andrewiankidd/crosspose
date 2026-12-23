@@ -74,6 +74,7 @@ public static class CrossposeEnvironment
     public static string WslDistro => GetConfigValue(cfg => cfg.Compose.Wsl.Distro, DefaultWslDistro);
     public static string WslUser => GetConfigValue(cfg => cfg.Compose.Wsl.User, DefaultWslUser);
     public static string WslPassword => GetConfigValue(cfg => cfg.Compose.Wsl.Password, DefaultWslPassword);
+    public static bool WslSparseDisk => Configuration.Value.Compose.Wsl.SparseDisk ?? false;
     public static string Path => Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
     public static bool HasCommandPrompt => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PROMPT"));
     public static bool HasPowerShellModulePath => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PSModulePath"));

@@ -89,6 +89,10 @@ public sealed class ComposeWslConfiguration
 
     [YamlMember(Alias = "password")]
     public string? Password { get; set; }
+
+    /// <summary>Opt-in: make the distro's vhdx sparse. WSL marks sparse VHDs unsafe (they can corrupt host NTFS and the distro's ext4).</summary>
+    [YamlMember(Alias = "sparse-disk")]
+    public bool? SparseDisk { get; set; }
 }
 
 public sealed class DoctorConfiguration
