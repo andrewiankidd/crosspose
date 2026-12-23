@@ -113,8 +113,16 @@ public sealed class ProcessRunner
 
             if (stdin is not null)
             {
-                await process.StandardInput.WriteAsync(stdin).ConfigureAwait(false);
-                process.StandardInput.Close();
+                try
+                {
+                    await process.StandardInput.WriteAsync(stdin).ConfigureAwait(false);
+                    process.StandardInput.Close();
+                }
+                catch (IOException ex)
+                {
+                    // The process exited before reading its input (e.g. wsl with no distro); its exit code reports the failure.
+                    _logger.LogWarning("event=process.stdin_write_failed command={Command} error={Error}", command, ex.Message);
+                }
             }
 
             await using var _ = cancellationToken.Register(() =>
