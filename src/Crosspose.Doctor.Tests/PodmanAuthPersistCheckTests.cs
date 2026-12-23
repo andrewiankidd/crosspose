@@ -78,4 +78,49 @@ public class PodmanAuthPersistCheckTests
         Assert.Contains("<<'CROSSPOSE_AUTH'", script);
         Assert.DoesNotContain("\r", script);
     }
+
+    [Fact]
+    public void MergeInto_DockerConfig_AddsSignInsAndKeepsOtherKeys()
+    {
+        var docker = """{"auths":{"mine.example.net":{"auth":"bWU6eA=="}},"credHelpers":{"x.example.com":"pass"},"psFormat":"table"}""";
+
+        var (merged, registries) = PodmanAuthPersistCheck.MergeInto(PodmanAuthPersistCheck.DockerConfigSources([Runtime], null, null), docker);
+
+        Assert.Equal(["registry.example.com", "other.example.org"], registries);
+        var doc = JsonNode.Parse(merged!)!;
+        Assert.Equal(3, doc["auths"]!.AsObject().Count);
+        Assert.Equal("pass", (string?)doc["credHelpers"]!["x.example.com"]);
+        Assert.Equal("table", (string?)doc["psFormat"]);
+    }
+
+    [Fact]
+    public void MergeInto_SourcesThatDisagree_TheNewestWinsAndASecondPassChangesNothing()
+    {
+        var persistent = """{"auths":{"registry.example.com":{"auth":"b2xkOm9sZA=="}}}""";
+        var sources = PodmanAuthPersistCheck.DockerConfigSources([Runtime], persistent, null).ToList();
+
+        var (merged, _) = PodmanAuthPersistCheck.MergeInto(sources, null);
+        Assert.Equal("dXNlcjpzZWNyZXQ=", (string?)JsonNode.Parse(merged!)!["auths"]!["registry.example.com"]!["auth"]);
+
+        var (again, registries) = PodmanAuthPersistCheck.MergeInto(sources, merged);
+        Assert.Null(again);
+        Assert.Empty(registries);
+    }
+
+    [Fact]
+    public void DockerConfigSources_PutsRegistryAuthFileLast()
+    {
+        var sources = PodmanAuthPersistCheck.DockerConfigSources(["rt"], "pf", "ra").ToList();
+        Assert.Equal(["pf", "rt", "ra"], sources);
+    }
+
+    [Fact]
+    public void WriteScript_ToDockerConfig_TargetsDockerConfigDir()
+    {
+        var script = PodmanAuthPersistCheck.WriteScript(Runtime, PodmanAuthPersistCheck.DockerConfigPath);
+
+        Assert.StartsWith("pf=\"${DOCKER_CONFIG:-$HOME/.docker}/config.json\"\n", script);
+        Assert.Contains("umask 077", script);
+        Assert.DoesNotContain("dXNlcjpzZWNyZXQ=", script);
+    }
 }

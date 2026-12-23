@@ -53,6 +53,12 @@ compose:
     # Doctor's crosspose-wsl-instance check reports a sparse disk and its fix rewrites it non-sparse by
     # wsl --export/--import (no admin; needs free space about equal to the disk's data plus 2 GB).
     sparse-disk: false
+    # Compose provider podman runs in the distro: docker-compose (default) or podman-compose.
+    # With docker-compose, Doctor installs the pinned official release (sha256-checked) to /usr/local/bin,
+    # makes it podman's provider through a containers.conf.d drop-in, keeps the podman API socket running
+    # (podman-api-socket; Alpine has no systemd), and podman-auth-persist copies podman sign-ins into
+    # ~/.docker/config.json, which Docker Compose pulls with.
+    compose-provider: docker-compose
 
 # Container platforms in use (linux, windows). Doctor registers checks for the platforms the workloads use:
 # the compose files of deployed projects plus the newest dekompose output. This setting is the fallback
