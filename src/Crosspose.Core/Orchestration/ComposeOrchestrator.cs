@@ -64,7 +64,7 @@ public sealed class ComposeOrchestrator
             var network = GetPreferredNetwork(layout.RootPath) ?? TryResolveNetworkFromComposeFiles(layout);
             if (!string.IsNullOrWhiteSpace(network))
             {
-                var gateway = await ResolveNatGatewayAsync(network!, cancellationToken).ConfigureAwait(false);
+                var gateway = await ResolveNatGatewayAsync(network!, layout, cancellationToken).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(gateway))
                 {
                     SubstituteNatGatewayInConfigmaps(request.SourcePath, gateway!);
@@ -323,7 +323,7 @@ public sealed class ComposeOrchestrator
 
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        var gateway = await ResolveNatGatewayAsync(network, cancellationToken).ConfigureAwait(false);
+        var gateway = await ResolveNatGatewayAsync(network, layout, cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(gateway))
         {
             env["NAT_GATEWAY_IP"] = gateway;
@@ -411,8 +411,15 @@ public sealed class ComposeOrchestrator
         return null;
     }
 
-    private async Task<string?> ResolveNatGatewayAsync(string network, CancellationToken cancellationToken)
+    private async Task<string?> ResolveNatGatewayAsync(string network, ComposeProjectLayout layout, CancellationToken cancellationToken)
     {
+        // The Docker nat gateway only serves Windows containers; a Linux-only deployment has none, and Docker may not be installed.
+        if (layout.WindowsFiles.Count == 0)
+        {
+            _logger.LogDebug("event=compose.nat_gateway.skipped reason=no_windows_workloads network={Network}", network);
+            return null;
+        }
+
         try
         {
             return await NatGatewayResolver.ResolvePreferredGatewayAddressAsync(_processRunner, cancellationToken, network).ConfigureAwait(false);
