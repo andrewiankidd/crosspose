@@ -276,7 +276,6 @@ public sealed class ComposeOrchestrator
             var dependencies = LoadDependencies(files);
             var hcTask = RunPodmanHealthcheckDriverAsync(dependencies, stopped, composeTask, hcCts.Token);
             var composeResult = await composeTask.ConfigureAwait(false);
-            hcCts.CancelAfter(TimeSpan.FromMinutes(15));
             try { await hcTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
             return new PlatformCommandResult("podman", composeResult);
         }
@@ -471,6 +470,8 @@ public sealed class ComposeOrchestrator
         return new HashSet<string>(PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(result.StandardOutput), projectName), StringComparer.OrdinalIgnoreCase);
     }
 
+    private static readonly TimeSpan PodmanDriverIdleTimeout = TimeSpan.FromMinutes(15);
+
     private async Task RunPodmanHealthcheckDriverAsync(
         IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> dependencies,
         HashSet<string> stoppedToStart,
@@ -479,6 +480,8 @@ public sealed class ComposeOrchestrator
     {
         var wsl = new WslRunner(_processRunner);
         var distro = Configuration.CrossposeEnvironment.WslDistro;
+        var lastProgress = DateTime.UtcNow;
+        var lastStates = string.Empty;
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -498,6 +501,8 @@ public sealed class ComposeOrchestrator
                 if (allResult.IsSuccess)
                 {
                     var containers = PodmanStartGate.ParseContainers(allResult.StandardOutput);
+                    var states = string.Join(';', containers.Select(c => $"{c.Name}={c.State}{HealthOf(c.Status)}").Order(StringComparer.Ordinal));
+                    if (states != lastStates) { lastStates = states; lastProgress = DateTime.UtcNow; }
                     foreach (var created in containers.Where(c => c.State is "created" or "configured"
                                  || (c.State is "exited" or "stopped" && stoppedToStart.Contains(c.Name))))
                     {
@@ -537,11 +542,21 @@ public sealed class ComposeOrchestrator
                 }
 
                 if (composeTask.IsCompleted && !anyCreated) break;
+                // Waiting containers keep the driver alive while their dependencies still change state (long migrations).
+                if (composeTask.IsCompleted && DateTime.UtcNow - lastProgress > PodmanDriverIdleTimeout)
+                {
+                    _logger.LogWarning("event=compose.podman.driver_idle_timeout minutes={Minutes} Created containers still wait on dependencies that stopped changing state", PodmanDriverIdleTimeout.TotalMinutes);
+                    break;
+                }
             }
             catch (OperationCanceledException) { break; }
             catch { /* best effort — don't interrupt compose up */ }
         }
     }
+
+    private static string HealthOf(string status) =>
+        status.Contains("(healthy)", StringComparison.OrdinalIgnoreCase) ? "+healthy"
+        : status.Contains("(unhealthy)", StringComparison.OrdinalIgnoreCase) ? "+unhealthy" : string.Empty;
 
     private static IEnumerable<string> SplitNames(string output) =>
         output.Split(['\r', '\n'], System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries)
