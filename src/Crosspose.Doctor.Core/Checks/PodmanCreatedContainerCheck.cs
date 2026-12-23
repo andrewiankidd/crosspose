@@ -81,7 +81,7 @@ public sealed class PodmanCreatedContainerCheck : ICheckFix
 
             var fileArgs = string.Join(" ", composeFiles);
             var projectArg = $"-p '{project}'";
-            var composeCmd = $"podman-compose --podman-run-args=--replace {projectArg} {fileArgs} up -d";
+            var composeCmd = ComposeUpCommand(CrossposeEnvironment.WslUsesDockerCompose, projectArg, fileArgs);
 
             logger.LogInformation("Starting Created containers for project '{Project}' via compose up.", project);
 
@@ -110,6 +110,11 @@ public sealed class PodmanCreatedContainerCheck : ICheckFix
 
         return FixResult.Success("No action taken.");
     }
+
+    /// <summary>Docker Compose (podman's provider by default) has no --podman-run-args; podman-compose needs it to replace leftovers.</summary>
+    public static string ComposeUpCommand(bool dockerCompose, string projectArg, string fileArgs) => dockerCompose
+        ? $"podman compose {projectArg} {fileArgs} up -d"
+        : $"podman-compose --podman-run-args=--replace {projectArg} {fileArgs} up -d";
 
     private sealed record CreatedContainer(string Name, string? Project);
 
