@@ -28,6 +28,15 @@ public static class ContainerPlatformSettings
 
         return result == ContainerPlatforms.None ? ContainerPlatforms.Linux : result;
     }
+
+    /// <summary>Parses a command-line platform value (linux, windows or both); null when it is none of those.</summary>
+    public static ContainerPlatforms? ParseCliValue(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "linux" => ContainerPlatforms.Linux,
+        "windows" => ContainerPlatforms.Windows,
+        "both" => ContainerPlatforms.Both,
+        _ => null
+    };
 }
 
 public sealed record PlatformGateResult(bool Allowed, IReadOnlyList<string> WindowsWorkloads);

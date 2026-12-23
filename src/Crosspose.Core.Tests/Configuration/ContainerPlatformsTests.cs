@@ -77,4 +77,22 @@ public class ContainerPlatformsTests
     {
         Assert.True(PlatformGate.Check(ContainerPlatforms.Both, new[] { "erp-api" }).Allowed);
     }
+
+    [Theory]
+    [InlineData("linux", ContainerPlatforms.Linux)]
+    [InlineData("Windows", ContainerPlatforms.Windows)]
+    [InlineData(" BOTH ", ContainerPlatforms.Both)]
+    public void ParseCliValue_KnownValues(string value, ContainerPlatforms expected)
+    {
+        Assert.Equal(expected, ContainerPlatformSettings.ParseCliValue(value));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("mixed")]
+    public void ParseCliValue_UnknownValues_AreNull(string? value)
+    {
+        Assert.Null(ContainerPlatformSettings.ParseCliValue(value));
+    }
 }
