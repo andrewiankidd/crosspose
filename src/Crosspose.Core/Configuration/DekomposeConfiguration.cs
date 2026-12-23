@@ -61,6 +61,14 @@ public sealed class DekomposeRuleSet
     public Dictionary<string, List<string>> NetworkAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Infra defined for both OSes that a mixed render must run only once, keyed by infra name, valued linux or windows.
+    /// Services on the other OS reach the kept instance across the OS boundary, so both sides share one store or broker.
+    /// Single-OS renders are unaffected.
+    /// </summary>
+    [YamlMember(Alias = "shared-infra")]
+    public Dictionary<string, string> SharedInfra { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Variants the chart offers when a single OS is targeted with --target-os, keyed by linux or windows.
     /// Each variant is a Helm values overlay applied after the profiles and the caller's own values, so what a variant sets wins.
     /// </summary>
