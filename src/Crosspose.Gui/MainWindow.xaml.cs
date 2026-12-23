@@ -812,13 +812,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (layout.LinuxFiles.Count > 0)
             {
                 // Label filter in the crosspose distro: podman-compose ps over many files outlives the timeout and the default distro has no project.
-                var ps = await runner.RunAsync("wsl", $"-d {CrossposeEnvironment.WslDistro} -- podman ps -a --filter label=com.docker.compose.project={projectName} --format \"{{{{.State}}}}\"", cancellationToken: cts.Token);
+                var ps = await runner.RunAsync("wsl", $"-d {CrossposeEnvironment.WslDistro} -- podman ps -a --filter label=com.docker.compose.project={projectName} --format \"{{{{.State}}}} {{{{.ExitCode}}}}\"", cancellationToken: cts.Token);
                 if (!ps.IsSuccess)
                     _logger.LogWarning("event=gui.project_status.podman_ps_failed project={Project} error={Error}", projectName, ps.StandardError.Trim());
                 foreach (var line in ps.StandardOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var state = line.Trim().ToLowerInvariant();
+                    var parts = line.Trim().ToLowerInvariant().Split(' ', 2);
+                    var state = parts[0];
                     if (string.IsNullOrWhiteSpace(state)) continue;
+                    // A one-shot job that exited 0 has done its work.
+                    if (state is "exited" or "stopped" && parts.Length == 2 && parts[1].Trim() == "0") state = "completed";
                     states[state] = states.GetValueOrDefault(state) + 1;
                     total++;
                 }
@@ -827,6 +830,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (total == 0) return "Not running";
 
             var running = states.GetValueOrDefault("running");
+            var completed = states.GetValueOrDefault("completed");
+            if (completed > 0 && running + completed == total) return $"{running} running, {completed} completed";
             if (running == total) return $"{running}/{total} running";
             if (running > 0) return $"{running}/{total} running";
 
