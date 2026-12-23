@@ -45,4 +45,42 @@ public class CrossposeWslCheckTests
         var path = CrossposeWslCheck.GetVhdxPath("crosspose-data");
         Assert.EndsWith(Path.Combine("crosspose-data", "ext4.vhdx"), path);
     }
+
+    [Fact]
+    public void DiskMatchesSparseSetting_MissingVhdx_MatchesEitherSetting()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vhdx");
+        Assert.True(CrossposeWslCheck.DiskMatchesSparseSetting(false, path));
+        Assert.True(CrossposeWslCheck.DiskMatchesSparseSetting(true, path));
+    }
+
+    [Fact]
+    public void DiskMatchesSparseSetting_PlainVhdx_MatchesOnlyWhenSparseIsOff()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "x");
+            Assert.True(CrossposeWslCheck.DiskMatchesSparseSetting(false, path));
+            Assert.False(CrossposeWslCheck.DiskMatchesSparseSetting(true, path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void DiskMatchesSparseSetting_SparseVhdx_MismatchesWhenSparseIsOff()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "x");
+            using var p = Process.Start(new ProcessStartInfo("fsutil", $"sparse setflag \"{path}\"") { CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            p.WaitForExit();
+            if (p.ExitCode != 0) return;
+            Assert.False(CrossposeWslCheck.DiskMatchesSparseSetting(false, path));
+            Assert.True(CrossposeWslCheck.DiskMatchesSparseSetting(true, path));
+        }
+        finally { File.Delete(path); }
+    }
 }

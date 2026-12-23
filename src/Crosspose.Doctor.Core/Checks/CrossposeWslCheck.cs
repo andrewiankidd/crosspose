@@ -61,12 +61,16 @@ public sealed class CrossposeWslCheck : ICheckFix
             return CheckResult.Failure($"WSL distro '{targetDistro}' exists but user '{user}' login failed.");
         }
 
-        if (!IsDiskSparse(targetDistro))
+        var wantSparse = CrossposeEnvironment.WslSparseDisk;
+        var vhdx = GetVhdxPath(targetDistro);
+        if (!DiskMatchesSparseSetting(wantSparse, vhdx))
         {
-            return CheckResult.Failure($"WSL distro '{targetDistro}' disk is not sparse, so it never gives freed space back to the host. Run the fix to enable sparse.");
+            return CheckResult.Failure(wantSparse
+                ? $"WSL distro '{targetDistro}' disk is not sparse, but compose.wsl.sparse-disk is on. Run the fix to enable sparse."
+                : $"WSL distro '{targetDistro}' disk is sparse. WSL marks sparse VHDs unsafe (they can corrupt host NTFS and the distro's ext4), so crosspose leaves it off unless compose.wsl.sparse-disk is true. Run the fix to turn sparse off.");
         }
 
-        return CheckResult.Success($"WSL distro '{targetDistro}' is available, sparse, and user '{user}' can log in.");
+        return CheckResult.Success($"WSL distro '{targetDistro}' is available{(wantSparse ? ", sparse" : string.Empty)}, and user '{user}' can log in.");
     }
 
     public async Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
@@ -94,8 +98,8 @@ public sealed class CrossposeWslCheck : ICheckFix
                 var auth = await runner.RunAsync("wsl", $"-d {targetDistro} --user {user} -- echo ok", cancellationToken: cancellationToken);
                 if (auth.IsSuccess)
                 {
-                    var sparseOk = await EnsureSparseAsync(runner, logger, targetDistro, cancellationToken);
-                    return FixResult.Success($"WSL distro '{targetDistro}' recovered via terminate+reconnect{(sparseOk ? string.Empty : "; sparse could not be enabled")}.");
+                    var sparseOk = await EnsureSparseStateAsync(runner, logger, targetDistro, CrossposeEnvironment.WslSparseDisk, cancellationToken);
+                    return FixResult.Success($"WSL distro '{targetDistro}' recovered via terminate+reconnect{(sparseOk ? string.Empty : "; the disk's sparse setting could not be changed")}.");
                 }
 
                 // User missing or broken — add user without touching the distro.
@@ -131,12 +135,13 @@ public sealed class CrossposeWslCheck : ICheckFix
             return FixResult.Failure($"Failed to import {targetDistro}: {importError}");
         }
 
-        var sparseEnabled = await EnsureSparseAsync(runner, logger, targetDistro, cancellationToken);
+        var wantSparse = CrossposeEnvironment.WslSparseDisk;
+        var sparseApplied = !wantSparse || await EnsureSparseStateAsync(runner, logger, targetDistro, true, cancellationToken);
 
         await runner.RunAsync("wsl", $"-d {targetDistro} -- sh -c \"id -u {user} >/dev/null 2>&1 || adduser -D -s /bin/sh {user}\"", cancellationToken: cancellationToken);
         await runner.RunAsync("wsl", $"-d {targetDistro} -- sh -c \"echo '{user}:{pass}' | chpasswd\"", cancellationToken: cancellationToken);
 
-        return FixResult.Success($"Reimported WSL distro '{targetDistro}' with user '{user}'{(sparseEnabled ? " (sparse disk)" : "; sparse could not be enabled")}.");
+        return FixResult.Success($"Reimported WSL distro '{targetDistro}' with user '{user}'{(!wantSparse ? string.Empty : sparseApplied ? " (sparse disk)" : "; sparse could not be enabled")}.");
     }
 
     public static string GetVhdxPath(string distroName)
@@ -148,27 +153,38 @@ public sealed class CrossposeWslCheck : ICheckFix
     private static bool IsDiskSparse(string distroName)
         => IsSparseFile(GetVhdxPath(distroName));
 
-    private static async Task<bool> EnsureSparseAsync(ProcessRunner runner, ILogger logger, string distroName, CancellationToken cancellationToken)
-    {
-        if (IsDiskSparse(distroName)) return true;
+    /// <summary>True when the vhdx's sparse flag matches the setting; a missing vhdx always matches.</summary>
+    public static bool DiskMatchesSparseSetting(bool wantSparse, string vhdxPath)
+        => !File.Exists(vhdxPath) || IsSparseFile(vhdxPath) == wantSparse;
 
+    private static async Task<bool> EnsureSparseStateAsync(ProcessRunner runner, ILogger logger, string distroName, bool wantSparse, CancellationToken cancellationToken)
+    {
+        if (DiskMatchesSparseSetting(wantSparse, GetVhdxPath(distroName))) return true;
+        if (!wantSparse) return await SetSparseAsync(runner, logger, distroName, "false", cancellationToken) && DiskMatchesSparseSetting(false, GetVhdxPath(distroName));
+        return await SetSparseAsync(runner, logger, distroName, "true --allow-unsafe", cancellationToken) && IsDiskSparse(distroName);
+    }
+
+    private static async Task<bool> SetSparseAsync(ProcessRunner runner, ILogger logger, string distroName, string sparseArgs, CancellationToken cancellationToken)
+    {
+        // Stop containers and flush before terminating: stopping WSL under running containers has zeroed podman's storage.
+        await runner.RunAsync("wsl", $"-d {distroName} -u root -e sh -c \"podman stop -a -t 30 >/dev/null 2>&1; sync\"", cancellationToken: cancellationToken);
         await runner.RunAsync("wsl", $"--terminate {distroName}", cancellationToken: cancellationToken);
-        var result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse true --allow-unsafe", cancellationToken: cancellationToken);
+        var result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse {sparseArgs}", cancellationToken: cancellationToken);
         if (!result.IsSuccess)
         {
             logger.LogInformation("'{Distro}' VHD is still held by the WSL VM. Shutting WSL down and retrying.", distroName);
             await runner.RunAsync("wsl", "--shutdown", cancellationToken: cancellationToken);
             await Task.Delay(TimeSpan.FromSeconds(8), cancellationToken);
-            result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse true --allow-unsafe", cancellationToken: cancellationToken);
+            result = await runner.RunAsync("wsl", $"--manage {distroName} --set-sparse {sparseArgs}", cancellationToken: cancellationToken);
         }
 
         if (!result.IsSuccess)
         {
-            logger.LogWarning("Could not set '{Distro}' sparse: {Error}", distroName, string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError);
+            logger.LogWarning("event=doctor.crosspose_wsl.set_sparse_failed distro={Distro} sparse={Sparse} error={Error}", distroName, sparseArgs, string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError);
             return false;
         }
 
-        return IsDiskSparse(distroName);
+        return true;
     }
 
     private static bool DistroExists(string listOutput, string name)
