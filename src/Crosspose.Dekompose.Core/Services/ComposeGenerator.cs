@@ -537,7 +537,7 @@ public sealed class ComposeGenerator
                         }
                     }
                     resolved = remapServicePorts
-                        ? RemapServiceUrls(literalValue!, servicePortMap, runtimeContext, os)
+                        ? RemapServiceUrls(literalValue!, servicePortMap, runtimeContext, os, name)
                         : literalValue;
                     resolved = runtimeContext.Detokenize(resolved, os);
                 }
@@ -1048,7 +1048,7 @@ public sealed class ComposeGenerator
             return Regex.Replace(value, pattern, NatGatewayPlaceholder, RegexOptions.IgnoreCase);
         }
 
-    private string RemapServiceUrls(string value, Dictionary<string, int> servicePortMap, RuleRuntimeContext runtimeContext, string callerOs = "linux")
+    private string RemapServiceUrls(string value, Dictionary<string, int> servicePortMap, RuleRuntimeContext runtimeContext, string callerOs = "linux", string? envName = null)
     {
         var callerIsLinux = !string.Equals(callerOs, "windows", StringComparison.OrdinalIgnoreCase);
 
@@ -1117,8 +1117,10 @@ public sealed class ComposeGenerator
         }
 
         // Apply explicit url-overrides from config (case-insensitive substring replace).
-        foreach (var (from, to) in runtimeContext.UrlOverrides)
+        foreach (var (from, to, envNames) in runtimeContext.UrlOverrides)
         {
+            if (envNames.Count > 0 && (envName is null || !envNames.Contains(envName)))
+                continue;
             var idx = value.IndexOf(from, StringComparison.OrdinalIgnoreCase);
             if (idx >= 0)
                 value = value[..idx] + to + value[(idx + from.Length)..];
@@ -1606,7 +1608,7 @@ public sealed class ComposeGenerator
         private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _restartAfter = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
-        private readonly List<(string From, string To)> _urlOverrides;
+        private readonly List<(string From, string To, HashSet<string> Env)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
         private readonly Dictionary<string, string> _sharedInfra = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1621,7 +1623,7 @@ public sealed class ComposeGenerator
             _reversePortProxyPorts = new Dictionary<int, int>();
             _windowsWorkloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _localServicePatterns = new List<string>();
-            _urlOverrides = new List<(string, string)>();
+            _urlOverrides = new List<(string, string, HashSet<string>)>();
             _infraPortAllocator = infraPortAllocator;
         }
 
@@ -1648,7 +1650,7 @@ public sealed class ComposeGenerator
         }
 
         public IReadOnlyList<string> LocalServicePatterns => _localServicePatterns;
-        public IReadOnlyList<(string From, string To)> UrlOverrides => _urlOverrides;
+        public IReadOnlyList<(string From, string To, HashSet<string> Env)> UrlOverrides => _urlOverrides;
         public HashSet<string> InfraWithHealthcheck =>
             AllInfra.Where(i => i.Healthcheck is not null).Select(i => i.Name)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1703,7 +1705,7 @@ public sealed class ComposeGenerator
                 {
                     foreach (var o in rule.UrlOverrides)
                         if (!string.IsNullOrWhiteSpace(o.From))
-                            context._urlOverrides.Add((o.From, o.To ?? string.Empty));
+                            context._urlOverrides.Add((o.From, o.To ?? string.Empty, new HashSet<string>((o.Env ?? new()).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase)));
                 }
             }
 
