@@ -104,6 +104,67 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task SharedInfra_MixedRenderKeepsOnlyTheOwnerInstance()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("winapp", "windows") + "\n---\n" + AppWithSqlEnv("linapp", "linux"), MssqlBothOs("linux"));
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+        var win = string.Concat(Directory.GetFiles(outDir, "docker-compose.winapp.windows.yml").Select(File.ReadAllText));
+        Assert.Contains("Data Source=${NAT_GATEWAY_IP};", win);
+        var lin = string.Concat(Directory.GetFiles(outDir, "docker-compose.linapp.linux.yml").Select(File.ReadAllText));
+        Assert.Contains("Data Source=mssql;", lin);
+        var linuxPort = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(outDir, "docker-compose.mssql.linux.yml")), @"(\d+):1433").Groups[1].Value;
+        Assert.Matches($@"port: 1433\s+connectPort: {linuxPort}\s", File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")));
+    }
+
+    [Fact]
+    public async Task SharedInfra_BareNameFromWindowsGoesThroughTheGateway()
+    {
+        var yaml = AppWithSqlEnv("winapp", "windows").Replace("{{INFRA[MSSQL].HOSTNAME}}", "mssql,1433") + "\n---\n" + AppWithSqlEnv("linapp", "linux");
+        var outDir = Path.Combine(_tempDir, "out");
+        File.WriteAllText(Path.Combine(_tempDir, "manifest.yaml"), yaml);
+        Directory.CreateDirectory(outDir);
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance)
+            .GenerateAsync(Path.Combine(_tempDir, "manifest.yaml"), outDir, "test-net", true, true, [MssqlBothOs("linux")], CancellationToken.None);
+
+        var win = File.ReadAllText(Directory.GetFiles(outDir, "docker-compose.winapp.windows.yml").Single());
+        Assert.Contains("Data Source=${NAT_GATEWAY_IP},1433;", win);
+    }
+
+    [Fact]
+    public async Task SharedInfra_WindowsOwnerIsReachedFromLinuxThroughTheReverseProxy()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("winapp", "windows") + "\n---\n" + AppWithSqlEnv("linapp", "linux"), MssqlBothOs("windows"));
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+        var win = File.ReadAllText(Directory.GetFiles(outDir, "docker-compose.winapp.windows.yml").Single());
+        Assert.Contains("Data Source=mssql;", win);
+        var lin = File.ReadAllText(Directory.GetFiles(outDir, "docker-compose.linapp.linux.yml").Single());
+        Assert.DoesNotContain("Data Source=mssql;", lin);
+        Assert.Contains("reversePortProxyRequirements", File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")));
+    }
+
+    [Fact]
+    public async Task SharedInfra_SingleOsRenderStillUsesItsOwnInstance()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("app", "windows"), MssqlBothOs("linux"));
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+        Assert.Empty(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+    }
+
+    [Fact]
+    public async Task SharedInfra_UnknownOwnerKeepsBothInstances()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("winapp", "windows") + "\n---\n" + AppWithSqlEnv("linapp", "linux"), MssqlBothOs("macos"));
+
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.windows.yml"));
+        Assert.Single(Directory.GetFiles(outDir, "docker-compose.mssql.linux.yml"));
+    }
+
+    [Fact]
     public async Task Summary_ListsWindowsWorkloads()
     {
         var (summary, _) = await Run(Workload("frontend", "windows", 443), Workload("backend", "linux", 5000));
@@ -173,6 +234,13 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Match = "*",
         Infrastructure = { Mssql("linux", "mssql:linux"), Mssql("windows", "mssql:windows") }
     };
+
+    private static DekomposeRuleSet MssqlBothOs(string sharedOwner)
+    {
+        var rules = MssqlBothOs();
+        rules.SharedInfra["mssql"] = sharedOwner;
+        return rules;
+    }
 
     private static string AppWithSchemaJob(string os) => $$"""
         apiVersion: apps/v1

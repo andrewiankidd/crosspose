@@ -98,22 +98,9 @@ public sealed class ComposeGenerator
 
         var runtimeContext = RuleRuntimeContext.Build(ruleSets, _logger, GetNextInfraHostPort);
 
-        // Register infra service names in the port map so RemapServiceUrls can
-        // rewrite bare hostnames (e.g. "mssql") for cross-OS communication.
-        foreach (var (name, port) in runtimeContext.GetInfraPortMap())
-        {
-            servicePortMap.TryAdd(name, port);
-            _linuxServiceNames.Add(name); // infra runs on Linux/Podman by default
-        }
-
-        // Pre-pass 1: register all Service ports (needed by later passes).
-        // Pre-pass 2: classify each workload's OS — must run before VirtualService pass so aliases inherit the right OS.
+        // Pre-pass 1: classify each workload's OS, so shared infra can collapse before infra names are registered.
+        // Pre-pass 2: register all Service ports (needed by later passes).
         // Pre-pass 3: register VirtualService host aliases (needs ports + OS already populated).
-        foreach (var doc in documents)
-        {
-            if (string.Equals(GetString(doc, "kind"), "Service", StringComparison.OrdinalIgnoreCase))
-                RegisterServicePorts(doc, servicePortMap);
-        }
         foreach (var doc in documents)
         {
             var kind = GetString(doc, "kind");
@@ -124,6 +111,25 @@ public sealed class ComposeGenerator
                 !string.Equals(kind, "DaemonSet", StringComparison.OrdinalIgnoreCase))
                 continue;
             RegisterWorkloadOs(doc, runtimeContext);
+        }
+
+        var sharedWindowsInfra = runtimeContext.ApplySharedInfra(_windowsServiceNames.Count > 0 && _linuxServiceNames.Count > 0);
+
+        // Register infra service names in the port map so RemapServiceUrls can
+        // rewrite bare hostnames (e.g. "mssql") for cross-OS communication.
+        foreach (var (name, port) in runtimeContext.GetInfraPortMap())
+        {
+            servicePortMap.TryAdd(name, port);
+            if (sharedWindowsInfra.Contains(name))
+                _windowsServiceNames.Add(name);
+            else
+                _linuxServiceNames.Add(name); // infra runs on Linux/Podman by default
+        }
+
+        foreach (var doc in documents)
+        {
+            if (string.Equals(GetString(doc, "kind"), "Service", StringComparison.OrdinalIgnoreCase))
+                RegisterServicePorts(doc, servicePortMap);
         }
         foreach (var doc in documents)
         {
@@ -1592,6 +1598,7 @@ public sealed class ComposeGenerator
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
+        private readonly Dictionary<string, string> _sharedInfra = new(StringComparer.OrdinalIgnoreCase);
 
         private RuleRuntimeContext(ILogger logger, Func<int> infraPortAllocator)
         {
@@ -1648,6 +1655,9 @@ public sealed class ComposeGenerator
                     rule.SecretKeyRefs?.Count ?? 0);
                 context.AddInfrastructure(rule.Infrastructure);
                 context.AddSecrets(rule.SecretKeyRefs);
+                foreach (var (infraName, owner) in rule.SharedInfra)
+                    if (!string.IsNullOrWhiteSpace(infraName) && !string.IsNullOrWhiteSpace(owner))
+                        context._sharedInfra[infraName.Trim()] = owner.Trim().ToLowerInvariant();
                 foreach (var keep in rule.KeepLoopbackEnv)
                     context._keepLoopbackEnv.Add(keep);
                 foreach (var (service, aliases) in rule.NetworkAliases)
@@ -2037,6 +2047,46 @@ public sealed class ComposeGenerator
             return map;
         }
 
+        /// <summary>
+        /// In a mixed render, keeps only the owner OS instance of each shared infra name so both OSes use one store.
+        /// Returns the shared names kept on Windows, which Linux callers reach through the reverse proxy.
+        /// </summary>
+        public IReadOnlySet<string> ApplySharedInfra(bool mixedRender)
+        {
+            var windowsOwned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!mixedRender) return windowsOwned;
+            foreach (var (name, owner) in _sharedInfra)
+            {
+                if (owner is not ("linux" or "windows"))
+                {
+                    _logger.LogWarning("level=warn event=SharedInfra.Ignored key=shared-infra target={Infra} status='owner {Owner} is not linux or windows' fallback=per-os-instances", name, owner);
+                    continue;
+                }
+                var ownerIsWindows = owner == "windows";
+                if (!_infraVariants.TryGetValue(name, out var variants)) continue;
+                var kept = variants.FirstOrDefault(v => v.IsWindows == ownerIsWindows);
+                if (kept is null)
+                {
+                    _logger.LogWarning("level=warn event=SharedInfra.Ignored key=shared-infra target={Infra} status='no {Owner} instance defined' fallback=per-os-instances", name, owner);
+                    continue;
+                }
+                _infra[name] = kept;
+                _infraVariants.Remove(name);
+                if (ownerIsWindows)
+                {
+                    windowsOwned.Add(name);
+                    foreach (var portDef in kept.Ports)
+                        if (TryParseContainerPort(portDef, out var containerPort, out var hostPort))
+                        {
+                            RegisterReversePortProxyPort(containerPort, hostPort);
+                            RegisterReversePortProxyPort(hostPort, hostPort);
+                        }
+                }
+                _logger.LogInformation("Shared infra {Infra} runs once on {Owner}; services on the other OS reach it across the OS boundary.", name, owner);
+            }
+            return windowsOwned;
+        }
+
         public IReadOnlyCollection<string> GetInfraNamesForOs(bool isWindows)
         {
             return AllInfra
@@ -2097,6 +2147,10 @@ public sealed class ComposeGenerator
             if (string.Equals(targetOs, "windows", StringComparison.OrdinalIgnoreCase) && !context.IsWindows)
             {
                 return NatGatewayPlaceholder;
+            }
+            if (string.Equals(targetOs, "linux", StringComparison.OrdinalIgnoreCase) && context.IsWindows)
+            {
+                return WslHostPlaceholder;
             }
             return context.Name;
         }
