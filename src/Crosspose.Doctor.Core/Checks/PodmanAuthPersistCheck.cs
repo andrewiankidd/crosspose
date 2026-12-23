@@ -16,12 +16,11 @@ namespace Crosspose.Doctor.Core.Checks;
 public sealed class PodmanAuthPersistCheck : ICheckFix
 {
     private const string ReadScript =
-        "u=$(id -u); if [ \"$u\" = 0 ]; then rt=/run/containers/0/auth.json; else rt=\"${XDG_RUNTIME_DIR:-/run/user/$u}/containers/auth.json\"; fi; " +
-        "pf=\"${XDG_CONFIG_HOME:-$HOME/.config}/containers/auth.json\"; " +
+        // Podman logs in to $XDG_RUNTIME_DIR/containers/auth.json when that is set (WSL sets it, also for root), else /run/containers/<uid>/auth.json.
+        "u=$(id -u); pf=\"${XDG_CONFIG_HOME:-$HOME/.config}/containers/auth.json\"; " +
         "echo \"RAF=$REGISTRY_AUTH_FILE\"; " +
-        "printf 'RT='; [ -s \"$rt\" ] && base64 -w0 \"$rt\"; echo; " +
+        "for rt in \"${XDG_RUNTIME_DIR:-/nonexistent}/containers/auth.json\" \"/run/containers/$u/auth.json\"; do printf 'RT='; [ -s \"$rt\" ] && base64 -w0 \"$rt\"; echo; done; " +
         "printf 'PF='; [ -s \"$pf\" ] && base64 -w0 \"$pf\"; echo\n";
-
 
     public string Name => "podman-auth-persist";
     public string Description => "Keeps Podman registry sign-ins in the persistent auth file so a WSL restart does not drop them.";
@@ -38,7 +37,7 @@ public sealed class PodmanAuthPersistCheck : ICheckFix
         if (!string.IsNullOrWhiteSpace(state.RegistryAuthFile))
             return CheckResult.Success($"Podman uses REGISTRY_AUTH_FILE ({state.RegistryAuthFile}).");
 
-        var (_, missing) = Merge(state.Runtime, state.Persistent);
+        var (_, missing) = MergeAll(state.Runtimes, state.Persistent);
         return missing.Count == 0
             ? CheckResult.Success("No Podman registry sign-in is held only in the runtime auth file.")
             : CheckResult.Failure($"Podman sign-ins for {string.Join(", ", missing)} are only in the runtime auth file and are lost when WSL restarts.");
@@ -49,7 +48,7 @@ public sealed class PodmanAuthPersistCheck : ICheckFix
         var state = await ReadAsync(logger, cancellationToken);
         if (state.Error is not null) return FixResult.Failure(state.Error);
 
-        var (merged, missing) = Merge(state.Runtime, state.Persistent);
+        var (merged, missing) = MergeAll(state.Runtimes, state.Persistent);
         if (merged is null || missing.Count == 0)
             return FixResult.Success("Nothing to persist.");
 
@@ -91,6 +90,21 @@ public sealed class PodmanAuthPersistCheck : ICheckFix
         return (changed.Count == 0 ? null : persistent.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), changed);
     }
 
+    /// <summary>Folds every runtime auth file into the persistent document, in order.</summary>
+    public static (string? Merged, IReadOnlyList<string> Registries) MergeAll(IEnumerable<string?> runtimeJsons, string? persistentJson)
+    {
+        var current = persistentJson;
+        var changed = new List<string>();
+        foreach (var runtime in runtimeJsons)
+        {
+            var (merged, registries) = Merge(runtime, current);
+            if (merged is null) continue;
+            current = merged;
+            changed.AddRange(registries.Where(r => !changed.Contains(r, StringComparer.OrdinalIgnoreCase)));
+        }
+        return (changed.Count == 0 ? null : current, changed);
+    }
+
     private static JsonObject? ParseObject(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -98,7 +112,7 @@ public sealed class PodmanAuthPersistCheck : ICheckFix
         catch (JsonException) { return null; }
     }
 
-    private sealed record AuthState(string? RegistryAuthFile, string? Runtime, string? Persistent, string? Error);
+    private sealed record AuthState(string? RegistryAuthFile, IReadOnlyList<string?> Runtimes, string? Persistent, string? Error);
 
     private static async Task<AuthState> ReadAsync(ILogger logger, CancellationToken cancellationToken)
     {
@@ -106,18 +120,19 @@ public sealed class PodmanAuthPersistCheck : ICheckFix
         if (!result.IsSuccess)
         {
             logger.LogWarning("event=doctor.podman_auth_persist.read_failed exit={ExitCode}", result.ExitCode);
-            return new AuthState(null, null, null, "Could not read the Podman auth files in the crosspose WSL distro.");
+            return new AuthState(null, [], null, "Could not read the Podman auth files in the crosspose WSL distro.");
         }
 
-        string? raf = null, rt = null, pf = null;
+        string? raf = null, pf = null;
+        var runtimes = new List<string?>();
         foreach (var line in result.StandardOutput.Split('\n'))
         {
             var l = line.TrimEnd('\r');
             if (l.StartsWith("RAF=", StringComparison.Ordinal)) raf = l[4..];
-            else if (l.StartsWith("RT=", StringComparison.Ordinal)) rt = Decode(l[3..]);
+            else if (l.StartsWith("RT=", StringComparison.Ordinal)) runtimes.Add(Decode(l[3..]));
             else if (l.StartsWith("PF=", StringComparison.Ordinal)) pf = Decode(l[3..]);
         }
-        return new AuthState(raf, rt, pf, null);
+        return new AuthState(raf, runtimes, pf, null);
     }
 
     /// <summary>The merged file travels inside the script on stdin, never on a command line.</summary>

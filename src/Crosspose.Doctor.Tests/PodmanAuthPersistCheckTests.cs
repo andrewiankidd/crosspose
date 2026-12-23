@@ -56,6 +56,18 @@ public class PodmanAuthPersistCheckTests
     }
 
     [Fact]
+    public void MergeAll_FoldsEveryRuntimeFileAndNamesEachRegistryOnce()
+    {
+        var second = """{"auths":{"registry.example.com":{"auth":"dXNlcjpzZWNyZXQ="},"third.example.io":{"auth":"eDp6"}}}""";
+
+        var (merged, registries) = PodmanAuthPersistCheck.MergeAll([null, Runtime, second], null);
+
+        Assert.Equal(["registry.example.com", "other.example.org", "third.example.io"], registries);
+        Assert.Equal(3, JsonNode.Parse(merged!)!["auths"]!.AsObject().Count);
+        Assert.Null(PodmanAuthPersistCheck.MergeAll([null, null], Runtime).Merged);
+    }
+
+    [Fact]
     public void WriteScript_CarriesTheFileBase64InAHereDocWithOwnerOnlyPermissions()
     {
         var script = PodmanAuthPersistCheck.WriteScript(Runtime);
