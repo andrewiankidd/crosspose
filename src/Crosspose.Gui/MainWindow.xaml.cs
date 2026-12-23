@@ -809,7 +809,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
 
             await QueryAsync("docker", layout.WindowsFiles);
-            await QueryAsync("podman", layout.LinuxFiles);
+            if (layout.LinuxFiles.Count > 0)
+            {
+                // Label filter in the crosspose distro: podman-compose ps over many files outlives the timeout and the default distro has no project.
+                var ps = await runner.RunAsync("wsl", $"-d {CrossposeEnvironment.WslDistro} -- podman ps -a --filter label=com.docker.compose.project={projectName} --format \"{{{{.State}}}}\"", cancellationToken: cts.Token);
+                if (!ps.IsSuccess)
+                    _logger.LogWarning("event=gui.project_status.podman_ps_failed project={Project} error={Error}", projectName, ps.StandardError.Trim());
+                foreach (var line in ps.StandardOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var state = line.Trim().ToLowerInvariant();
+                    if (string.IsNullOrWhiteSpace(state)) continue;
+                    states[state] = states.GetValueOrDefault(state) + 1;
+                    total++;
+                }
+            }
 
             if (total == 0) return "Not running";
 

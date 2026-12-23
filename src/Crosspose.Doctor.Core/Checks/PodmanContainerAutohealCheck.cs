@@ -165,6 +165,9 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
         return FixResult.Success($"No action taken — {skipped} container(s) in cooldown or abandoned.");
     }
 
+    public static bool IsOneShotRestartPolicy(string policy) =>
+        string.IsNullOrWhiteSpace(policy) || string.Equals(policy.Trim(), "no", StringComparison.OrdinalIgnoreCase);
+
     private sealed record StuckContainer(string Name, string Id, string? Project, int RestartCount);
 
     private static async Task<IReadOnlyList<StuckContainer>> GetStuckContainersAsync(
@@ -229,7 +232,20 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
             // If JSON parsing fails, return empty — don't break the check cycle
         }
 
-        return stuck;
+        if (stuck.Count == 0) return stuck;
+
+        // One-shot jobs (no restart policy) exiting non-zero are failed jobs, not restart loops; removing them leaves them Created.
+        var inspect = await wsl.ExecAsync(
+            ["-d", distro, "--", "podman", "inspect", "--format", "{{.Id}}|{{.HostConfig.RestartPolicy.Name}}", .. stuck.Select(c => c.Id)],
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!inspect.IsSuccess) return stuck;
+        var oneShot = inspect.StandardOutput
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim().Split('|'))
+            .Where(p => p.Length == 2 && IsOneShotRestartPolicy(p[1]))
+            .Select(p => p[0])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return stuck.Where(c => !oneShot.Any(id => id.StartsWith(c.Id, StringComparison.OrdinalIgnoreCase) || c.Id.StartsWith(id, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
     /// <summary>
