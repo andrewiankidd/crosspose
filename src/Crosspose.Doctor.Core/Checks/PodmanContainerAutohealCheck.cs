@@ -133,7 +133,9 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
             // Container was already removed above. Run plain "up -d" (no --force-recreate):
             // podman-compose will see the container is absent and create+start only the missing
             // one, leaving all other running containers untouched and respecting depends_on.
-            var composeCmd = $"podman-compose {projectArg} {fileArgs} up -d";
+            var composeCmd = CrossposeEnvironment.WslUsesDockerCompose
+                ? $"podman compose {projectArg} {fileArgs} up -d"
+                : $"podman-compose {projectArg} {fileArgs} up -d";
 
             var up = await wsl.ExecAsync(
                 ["-d", distro, "--", "sh", "-c", $"\"{composeCmd}\""],
