@@ -75,6 +75,8 @@ public class PodmanDockerComposeProviderCheckTests
         Assert.Contains(linux, c => c.Name == "podman-api-socket");
         Assert.DoesNotContain(windows, c => c.Name is "podman-docker-compose" or "podman-api-socket");
         Assert.True(linux.Single(c => c.Name == "podman-api-socket").AutoFix);
+        Assert.True(linux.Single(c => c.Name == "podman-healthcheck-loop").AutoFix);
+        Assert.DoesNotContain(windows, c => c.Name == "podman-healthcheck-loop");
     }
 }
 
