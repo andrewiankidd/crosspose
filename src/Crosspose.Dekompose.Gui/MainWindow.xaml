@@ -231,8 +231,7 @@
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource TextPrimary}" />
                     <ComboBox Width="90"
-                              IsEnabled="{Binding IsComposeRuntime}"
-                              ItemsSource="{Binding TargetOsChoices}"
+                              ItemsSource="{Binding AvailableTargetOs}"
                               SelectedItem="{Binding TargetOs, Mode=TwoWay}"
                               ToolTip="mixed: each workload on its own OS; linux or windows: the chart's target-os variant puts the whole stack on one OS" />
                     <TextBlock Text="Profiles"

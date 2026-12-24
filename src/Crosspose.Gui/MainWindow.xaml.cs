@@ -111,6 +111,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _podmanRunner = new PodmanContainerRunner(processRunner, runInsideWsl: true, wslDistribution: CrossposeEnvironment.WslDistro);
         _combinedRunner = new CombinedContainerPlatformRunner(Crosspose.Core.Configuration.CrossposeConfigurationStore.Load().EffectivePlatforms.HasFlag(Crosspose.Core.Configuration.ContainerPlatforms.Windows) ? _dockerRunner : null, _podmanRunner);
         _composeOrchestrator = new ComposeOrchestrator(_dockerRunner, _podmanRunner, _loggerFactory);
+        InitializeKubernetes(processRunner);
         _deploymentService = new DefinitionDeploymentService();
 
         // Separate silent runner for Doctor status checks — no output piped to the log store
@@ -144,6 +145,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// </summary>
     private void NavigateToSmartStartFromData()
     {
+        if (App.InitialView is { } view)
+        {
+            var item = SidebarSetup.Items.OfType<ListBoxItem>().Concat(SidebarRuntime.Items.OfType<ListBoxItem>())
+                .FirstOrDefault(i => string.Equals(i.Tag?.ToString(), view, StringComparison.OrdinalIgnoreCase));
+            if (item is not null)
+            {
+                item.IsSelected = true;
+                return;
+            }
+            _logger.LogWarning("event=gui.view_unknown view={View}", view);
+        }
         if (Charts.Count == 0)      { SidebarSetup.SelectedIndex = 0; return; } // Charts
         if (Projects.Count == 0)    { SidebarSetup.SelectedIndex = 1; return; } // Compose Bundles
         if (Deployments.Count == 0) { SidebarRuntime.SelectedIndex = 0; return; } // Projects
@@ -582,6 +594,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     break;
                 case "Projects":
                     await ShowDeploymentsAsync();
+                    await RefreshKubernetesPodsAsync();
                     break;
                 case "Containers":
                     await ShowContainersAsync(force);
@@ -738,6 +751,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     {
                         match = row;
                     }
+                    if (match is null && previouslySelectedPath is null && App.InitialProject is { } project &&
+                        string.Equals(row.Project, project, StringComparison.OrdinalIgnoreCase))
+                    {
+                        match = row;
+                    }
                 }
 
                 if (match is not null)
@@ -867,7 +885,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (!Directory.Exists(directory)) return null;
         var metadata = DeploymentMetadataStore.Read(directory);
-        if (metadata is null && !HasComposeFiles(directory))
+        var kubernetes = Crosspose.Core.Kubernetes.KubernetesBundle.IsBundle(directory);
+        if (metadata is null && !HasComposeFiles(directory) && !kubernetes)
         {
             return null;
         }
@@ -885,6 +904,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Project = metadata?.Project ?? DeploymentMetadataStore.ExtractProjectFromDirName(dirName),
             Version = metadata?.ChartVersion ?? string.Empty,
             FullPath = directory,
+            Runtime = kubernetes ? "kubernetes" : "compose",
             LastAction = lastAction,
             LastUpdated = info.LastWriteTime.ToString("g")
         };
@@ -1633,6 +1653,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var deploymentPath = deploymentResult.TargetPath;
             _logger.LogInformation("Prepared deployment at {DeploymentPath} from {Source}", deploymentPath, entry.FullPath);
 
+            if (Crosspose.Core.Kubernetes.KubernetesBundle.IsBundle(deploymentPath))
+            {
+                var row = CreateDeploymentRow(deploymentPath);
+                if (row is not null)
+                {
+                    row.Project = entry.Name;
+                    row.Version = entry.Version;
+                    await ExecuteKubernetesActionAsync(row, ComposeAction.Up);
+                }
+                await RefreshCurrentViewAsync(true);
+                return;
+            }
+
             // Don't pass ProjectName — let ComposeProjectLoader derive it from the
             // deployment directory name. This ensures consistent naming between deploy
             // and subsequent Up actions.
@@ -2100,6 +2133,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async Task ExecuteDeploymentActionAsync(DeploymentRow row, ComposeAction action)
     {
+        if (IsKubernetesProject(row))
+        {
+            await ExecuteKubernetesActionAsync(row, action);
+            return;
+        }
         if (action == ComposeAction.Up)
         {
             _pullLayers.Clear();
@@ -2216,6 +2254,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _selectedDeploymentRow = DeploymentsList.SelectedItem as DeploymentRow;
         UpdateDeploymentButtons();
+        _selectedPodName = null;
+        KubernetesPodLog.Text = string.Empty;
+        KubernetesPodLogTitle.Text = "Logs: select a pod";
+        _ = RefreshKubernetesPodsAsync();
     }
 
     private void OnDeploymentsOpenFolder(object sender, RoutedEventArgs e)
@@ -2844,6 +2886,8 @@ public class ProjectEntry
 public class DeploymentRow : INotifyPropertyChanged
 {
     public string Project { get; set; } = string.Empty;
+    /// <summary>compose, or kubernetes for a dekompose --runtime kubernetes bundle.</summary>
+    public string Runtime { get; set; } = "compose";
     public string Version { get; set; } = string.Empty;
     public string FullPath { get; set; } = string.Empty;
 

@@ -165,11 +165,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _runtime = string.IsNullOrWhiteSpace(value) ? DekomposeCommandLine.ComposeRuntime : value;
             OnPropertyChanged(nameof(Runtime));
             OnPropertyChanged(nameof(IsComposeRuntime));
+            OnPropertyChanged(nameof(AvailableTargetOs));
             if (!IsComposeRuntime) TargetOs = DekomposeCommandLine.EffectiveTargetOs(_runtime, TargetOs);
         }
     }
 
     public bool IsComposeRuntime => _runtime == DekomposeCommandLine.ComposeRuntime;
+
+    public IReadOnlyList<string> AvailableTargetOs => IsComposeRuntime ? TargetOsChoices : ["mixed", "linux"];
 
     private string _targetOs = "mixed";
     public string TargetOs

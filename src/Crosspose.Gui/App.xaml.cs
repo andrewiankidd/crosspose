@@ -9,6 +9,12 @@ public partial class App : Application
 {
     public static bool IsDarkMode { get; private set; } = false;
 
+    /// <summary>--view &lt;Charts|Compose Bundles|Projects|Containers|Images|Volumes&gt;: the view to open on.</summary>
+    public static string? InitialView { get; private set; }
+
+    /// <summary>--project &lt;name&gt;: the project to select in the Projects view.</summary>
+    public static string? InitialProject { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -18,6 +24,11 @@ public partial class App : Application
             System.Diagnostics.Trace.TraceWarning("event=gui.not_elevated Port proxy and firewall fixes need Administrator; everything else runs as the user.");
 
         Crosspose.Ui.GuiSnapshot.Attach(this, e.Args);
+        for (var i = 0; i < e.Args.Length - 1; i++)
+        {
+            if (e.Args[i].Equals("--view", StringComparison.OrdinalIgnoreCase)) InitialView = e.Args[i + 1];
+            if (e.Args[i].Equals("--project", StringComparison.OrdinalIgnoreCase)) InitialProject = e.Args[i + 1];
+        }
 
         var cfg = CrossposeConfigurationStore.Load();
         if (cfg.Compose.Gui.DarkMode == true)

@@ -440,39 +440,113 @@
                     </ListView>
                 </Grid>
 
-                        <ListView Grid.Row="2"
-                                  x:Name="DeploymentsList"
-                                  Visibility="Collapsed"
-                                  ItemsSource="{Binding Deployments}"
-                                  SelectionMode="Single"
-                                  SelectionChanged="OnDeploymentsSelectionChanged"
-                                  Background="{DynamicResource ListBackground}"
-                                  Foreground="{DynamicResource TextPrimary}"
-                                  BorderBrush="{DynamicResource ListBorder}">
-                            <ListView.Resources>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    <Style.Triggers>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource SidebarBackground}" />
-                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ListView.Resources>
-                            <ListView.View>
-                                <GridView>
-                                    <GridViewColumn Header="Project" Width="200" DisplayMemberBinding="{Binding Project}" />
-                                    <GridViewColumn Header="Version" Width="120" DisplayMemberBinding="{Binding Version}" />
-                                    <GridViewColumn Header="Status" Width="140" DisplayMemberBinding="{Binding PlatformStatus}" />
-                                    <GridViewColumn Header="Last Action" Width="140" DisplayMemberBinding="{Binding LastAction}" />
-                                    <GridViewColumn Header="Updated" Width="140" DisplayMemberBinding="{Binding LastUpdated}" />
-                                    <GridViewColumn Header="Path" Width="240" DisplayMemberBinding="{Binding FullPath}" />
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
+                        <Grid Grid.Row="2" Visibility="{Binding Visibility, ElementName=DeploymentsList}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" MinHeight="120" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ListView Grid.Row="0"
+                                      x:Name="DeploymentsList"
+                                      Visibility="Collapsed"
+                                      ItemsSource="{Binding Deployments}"
+                                      SelectionMode="Single"
+                                      SelectionChanged="OnDeploymentsSelectionChanged"
+                                      Background="{DynamicResource ListBackground}"
+                                      Foreground="{DynamicResource TextPrimary}"
+                                      BorderBrush="{DynamicResource ListBorder}">
+                                <ListView.Resources>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource SidebarBackground}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ListView.Resources>
+                                <ListView.View>
+                                    <GridView>
+                                        <GridViewColumn Header="Project" Width="200" DisplayMemberBinding="{Binding Project}" />
+                                        <GridViewColumn Header="Version" Width="120" DisplayMemberBinding="{Binding Version}" />
+                                        <GridViewColumn Header="Target" Width="90" DisplayMemberBinding="{Binding Runtime}" />
+                                        <GridViewColumn Header="Status" Width="140" DisplayMemberBinding="{Binding PlatformStatus}" />
+                                        <GridViewColumn Header="Last Action" Width="140" DisplayMemberBinding="{Binding LastAction}" />
+                                        <GridViewColumn Header="Updated" Width="140" DisplayMemberBinding="{Binding LastUpdated}" />
+                                        <GridViewColumn Header="Path" Width="240" DisplayMemberBinding="{Binding FullPath}" />
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+    
+                            <Border x:Name="KubernetesPanel"
+                                    Grid.Row="1"
+                                    Height="300"
+                                    Margin="0,8,0,0"
+                                    Visibility="Collapsed"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource ListBorder}"
+                                    Background="{DynamicResource ListBackground}">
+                                <Grid Margin="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="5*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="6*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="KubernetesPanelTitle"
+                                               Text="Kubernetes workloads"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,6"
+                                               Foreground="{DynamicResource TextPrimary}" />
+                                    <ListView x:Name="KubernetesPodsList"
+                                              Grid.Row="1"
+                                              ItemsSource="{Binding KubernetesPods}"
+                                              SelectionMode="Single"
+                                              SelectionChanged="OnKubernetesPodSelected"
+                                              Background="{DynamicResource ListBackground}"
+                                              Foreground="{DynamicResource TextPrimary}"
+                                              BorderBrush="{DynamicResource ListBorder}">
+                                        <ListView.View>
+                                            <GridView>
+                                                <GridViewColumn Header="Workload" Width="150" DisplayMemberBinding="{Binding Workload}" />
+                                                <GridViewColumn Header="Ready" Width="55" DisplayMemberBinding="{Binding Ready}" />
+                                                <GridViewColumn Header="Status" Width="120" DisplayMemberBinding="{Binding Status}" />
+                                                <GridViewColumn Header="Restarts" Width="60" DisplayMemberBinding="{Binding Restarts}" />
+                                                <GridViewColumn Header="Pod" Width="220" DisplayMemberBinding="{Binding Name}" />
+                                            </GridView>
+                                        </ListView.View>
+                                    </ListView>
+                                    <DockPanel Grid.Column="2" Margin="0,0,0,6">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="Refresh logs"
+                                                Padding="8,2"
+                                                Click="OnKubernetesRefreshLogs" />
+                                        <TextBlock x:Name="KubernetesPodLogTitle"
+                                                   Text="Logs: select a pod"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextPrimary}" />
+                                    </DockPanel>
+                                    <TextBox x:Name="KubernetesPodLog"
+                                             Grid.Row="1"
+                                             Grid.Column="2"
+                                             IsReadOnly="True"
+                                             FontFamily="Consolas"
+                                             FontSize="11"
+                                             TextWrapping="NoWrap"
+                                             HorizontalScrollBarVisibility="Auto"
+                                             VerticalScrollBarVisibility="Auto"
+                                             Background="{DynamicResource InputBackground}"
+                                             Foreground="{DynamicResource TextPrimary}"
+                                             BorderBrush="{DynamicResource ListBorder}" />
+                                </Grid>
+                            </Border>
+                        </Grid>
 
                         <ListView Grid.Row="2"
                                   x:Name="ContainersList"

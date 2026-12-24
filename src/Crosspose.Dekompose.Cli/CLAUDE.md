@@ -16,7 +16,7 @@ Thin CLI entry point for Dekompose. Parses args, reads chart metadata via `TryRe
 - `--dekompose-config <file>` — optional dekompose.yml to merge.
 - `--manifest <file>` — pre-rendered manifest (skips helm).
 - `--output <dir>` — output folder.
-- `--compress` — zip the output and remove the folder.
+- `--compress` — zip the output and remove the folder (Kubernetes bundles included, via `CompressOutputFolder`).
 - `--infra` — scaffold supporting infrastructure.
 - `--remap-ports` — remap in-cluster service URLs to localhost.
 - `--help`, `--version`

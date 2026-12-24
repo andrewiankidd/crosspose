@@ -28,7 +28,7 @@ The output page maps to CLI flags:
 - Compression -> `--compress`
 - Infra -> `--infra`
 - Remap Ports -> `--remap-ports`
-- Target -> `--runtime`: `compose` (default) or `kubernetes` (experimental). Kubernetes writes a bundle that `crosspose up` installs with helm on minikube; it runs Linux workloads only, so Target OS is fixed to `linux`. See [Kubernetes target](../configuration.md#kubernetes-target).
+- Target -> `--runtime`: `compose` (default) or `kubernetes` (experimental). Kubernetes writes a bundle that `crosspose up` installs with helm on minikube; it runs Linux workloads only, so Target OS offers `mixed` (the chart as is; the CLI stops if it has Windows workloads) or `linux`. See [Kubernetes target](../configuration.md#kubernetes-target).
 - Target OS -> `--target-os`
 - Profiles -> `--profile`
 

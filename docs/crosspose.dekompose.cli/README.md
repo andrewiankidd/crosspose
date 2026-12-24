@@ -19,7 +19,7 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- --chart <path> [options]
 | `--dekompose-config <file>` | Additional `dekompose.yml` merged before rendering |
 | `--manifest <file>` | Skip Helm; use an already-rendered manifest |
 | `--output <dir>` | Base output folder (default: `./dekompose-outputs`) |
-| `--compress` | Also write a `.zip` of the generated output |
+| `--compress` | Also write a `.zip` of the generated output (a Kubernetes bundle too, so the GUI lists it under Compose Bundles) |
 | `--infra` | Apply matched `dekompose.custom-rules` and emit infra compose files |
 | `--remap-ports` | Rewrite in-cluster service URLs to assigned host ports |
 
