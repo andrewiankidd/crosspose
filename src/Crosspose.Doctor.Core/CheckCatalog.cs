@@ -48,6 +48,10 @@ public static class CheckCatalog
             new PodmanAuthPersistCheck(),
             new OrphanedPodmanNetworkCheck(),
 
+            // --- Kubernetes bundles: minikube on the podman driver inside the distro ---
+            new KubernetesToolsWslCheck(),
+            new MinikubeClusterCheck(),
+
             // --- Port proxy / firewall (StalePortProxyCheck queries listeners inside the distro) ---
             new StalePortProxyCheck(),
             new StaleFirewallRuleCheck(),

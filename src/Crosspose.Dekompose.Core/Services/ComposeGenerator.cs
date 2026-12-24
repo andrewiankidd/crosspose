@@ -28,6 +28,14 @@ public sealed class ComposeGenerator
     private readonly HashSet<int> _usedInfraPorts = new();
     private readonly HashSet<string> _windowsServiceNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _linuxServiceNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Secret, string Key), string> _secretKeyValues = new();
+    private readonly HashSet<string> _secretFiles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Values the last conversion resolved for each secretKeyRef (secret name, key), before compose interpolation.</summary>
+    public IReadOnlyDictionary<(string Secret, string Key), string> ResolvedSecretKeys => _secretKeyValues;
+
+    /// <summary>Secrets the last conversion mounted as files; each is written under secrets/&lt;name&gt;/ in the output.</summary>
+    public IReadOnlyCollection<string> ResolvedSecretFiles => _secretFiles;
     private readonly ISerializer _serializer = new SerializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull)
@@ -190,7 +198,7 @@ public sealed class ComposeGenerator
                         }
 
                         list.Add(svc);
-                        converted.Add(new ConvertedRecord(svc.Name, kind, svc.Workload, svc.Os, $"docker-compose.{svc.Workload}.{svc.Os}.yml", svc.Name));
+                        converted.Add(new ConvertedRecord(svc.Name, kind, svc.Workload, svc.Os, $"docker-compose.{svc.Workload}.{svc.Os}.yml", svc.Name, name, svc.Container));
                     }
                     break;
 
@@ -438,6 +446,7 @@ public sealed class ComposeGenerator
             {
                 Name = svcName,
                 Workload = serviceWorkloadKey,
+                Container = containerName,
                 Os = os,
                 Image = image,
                 Ports = ports,
@@ -581,7 +590,10 @@ public sealed class ComposeGenerator
         {
             var secretName = GetString(secretRef, "name");
             var key = GetString(secretRef, "key");
-            return runtimeContext.ResolveSecretValue(secretName, key, os);
+            var resolved = runtimeContext.ResolveSecretValue(secretName, key, os);
+            if (resolved.Value is not null && !string.IsNullOrWhiteSpace(secretName) && !string.IsNullOrWhiteSpace(key))
+                _secretKeyValues[(secretName!, key!)] = resolved.Value;
+            return resolved;
         }
 
         return (null, Array.Empty<string>());
@@ -649,6 +661,7 @@ public sealed class ComposeGenerator
                 var secretName = GetString(secretMap, "secretName") ?? GetString(volMap, "secretName");
                 var materialized = runtimeContext.ResolveSecretFile(secretName, outputDirectory);
                 if (materialized is null) continue;
+                _secretFiles.Add(secretName!);
 
                 var hostPath = string.IsNullOrWhiteSpace(subPath)
                     ? FormatHostPath(materialized.RelativeDirectory, os)
@@ -1492,7 +1505,7 @@ public sealed class ComposeGenerator
         return null;
     }
 
-    private sealed record ConvertedRecord(string Name, string Kind, string Workload, string Os, string ComposeFile, string ServiceName);
+    private sealed record ConvertedRecord(string Name, string Kind, string Workload, string Os, string ComposeFile, string ServiceName, string Resource = "", string Container = "");
     private sealed record UnconvertedRecord(string Name, string Kind, string Reason);
 
     /// <summary>
@@ -1606,6 +1619,8 @@ public sealed class ComposeGenerator
     {
         public string Name { get; set; } = string.Empty;
         public string Workload { get; set; } = string.Empty;
+        /// <summary>Container in the source workload this service came from.</summary>
+        public string Container { get; set; } = string.Empty;
         public string Os { get; set; } = "linux";
         public string Image { get; set; } = string.Empty;
         public List<string> Ports { get; set; } = new();

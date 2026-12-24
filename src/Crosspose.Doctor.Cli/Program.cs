@@ -37,7 +37,7 @@ if (platformArg.Present)
     platformOverride = ContainerPlatformSettings.ParseCliValue(platformArg.Value);
     if (platformOverride is null)
     {
-        Console.Error.WriteLine($"event=doctor.cli.invalid_platform value={platformArg.Value ?? "(missing)"} Use --platform linux, windows or both.");
+        Console.Error.WriteLine($"event=doctor.cli.invalid_platform value={platformArg.Value ?? "(missing)"} Use --platform linux, windows, both or kubernetes.");
         return 2;
     }
 }
@@ -157,7 +157,7 @@ static void PrintUsage()
     Console.WriteLine("  --fix, -f   Attempt to fix issues (best effort).");
     Console.WriteLine("  --enable-additional <key>   Enable additional checks (e.g., azure-cli).");
     Console.WriteLine("     (alias: --enable-optional)");
-    Console.WriteLine("  --platform <linux|windows|both>   Check only these platforms for this run (overrides 'platforms' in crosspose.yml, not saved).");
+    Console.WriteLine("  --platform <linux|windows|both|kubernetes>   Check only these platforms for this run; kubernetes is experimental (overrides 'platforms' in crosspose.yml, not saved).");
     Console.WriteLine("  --help      Show this help text.");
     Console.WriteLine("  --version   Show version.");
 }

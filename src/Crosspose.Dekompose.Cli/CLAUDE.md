@@ -12,6 +12,7 @@ Thin CLI entry point for Dekompose. Parses args, reads chart metadata via `TryRe
 - `--chart-version <v>` — optional chart version for helm.
 - `--values <file>` — values file; repeat for more (later files win).
 - `--profile <a,b>` — chart profiles from the chart's `profiles/profiles.yaml`; an OCI or repo chart reference is pulled first to read them.
+- `--runtime <compose|kubernetes>` — `kubernetes` writes a `kubernetes/` bundle (`KubernetesBundleWriter`; compose translation kept under `_compose/`) that `crosspose up` installs on minikube. Linux workloads only.
 - `--dekompose-config <file>` — optional dekompose.yml to merge.
 - `--manifest <file>` — pre-rendered manifest (skips helm).
 - `--output <dir>` — output folder.

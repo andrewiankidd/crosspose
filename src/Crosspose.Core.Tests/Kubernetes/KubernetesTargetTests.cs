@@ -1,0 +1,101 @@
+using Crosspose.Core.Configuration;
+using Crosspose.Core.Deployment;
+using Crosspose.Core.Kubernetes;
+
+namespace Crosspose.Core.Tests.Kubernetes;
+
+public class KubernetesTargetTests
+{
+    [Theory]
+    [InlineData("${PW:-dflt}", null, "dflt")]
+    [InlineData("${PW:-dflt}", "", "dflt")]
+    [InlineData("${PW-dflt}", "", "")]
+    [InlineData("${PW:-dflt}", "set", "set")]
+    [InlineData("pw=${PW}", null, "pw=")]
+    [InlineData("a $$HOME b", null, "a $HOME b")]
+    [InlineData("Data Source=mssql;Password=\"${PW:-P@ss!}\"", null, "Data Source=mssql;Password=\"P@ss!\"")]
+    public void Interpolate_ExpandsComposeStyleVariables(string text, string? value, string expected) =>
+        Assert.Equal(expected, KubernetesBundle.Interpolate(text, name => name == "PW" ? value : null));
+
+    [Theory]
+    [InlineData("Rollout", "rollouts")]
+    [InlineData("Policy", "policies")]
+    [InlineData("Gateway", "gateways")]
+    [InlineData("IngressClass", "ingressclasses")]
+    [InlineData("Probe", "probes")]
+    public void Kind_PluralMatchesApiServerNaming(string kind, string plural) =>
+        Assert.Equal(plural, new KubernetesKind { ApiVersion = "example.io/v1", Kind = kind }.Plural);
+
+    [Fact]
+    public void Kind_PlaceholderCrdNamesGroupVersionAndKind()
+    {
+        var crd = new KubernetesKind { ApiVersion = "external-secrets.io/v1beta1", Kind = "ExternalSecret" }.PlaceholderCrd();
+        Assert.Contains("name: externalsecrets.external-secrets.io", crd);
+        Assert.Contains("- name: v1beta1", crd);
+        Assert.Contains("x-kubernetes-preserve-unknown-fields: true", crd);
+    }
+
+    [Fact]
+    public void Bundle_RoundTripsThroughItsManifest()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"k8s-bundle-{Guid.NewGuid():N}");
+        try
+        {
+            Assert.False(KubernetesBundle.IsBundle(dir));
+            new KubernetesBundle
+            {
+                Release = "app",
+                Chart = "chart/app-1.0.0.tgz",
+                Values = ["values/01-values.yaml"],
+                HostNames = [new KubernetesHostName { Name = "web.localhost", Service = "web", Ports = [8080] }]
+            }.Save(dir);
+            Assert.True(KubernetesBundle.IsBundle(dir));
+            var loaded = KubernetesBundle.Load(dir);
+            Assert.Equal("app", loaded.Release);
+            Assert.Equal("default", loaded.Namespace);
+            Assert.Equal([8080], Assert.Single(loaded.HostNames).Ports);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ParseTools_ReportsVersionsAndMissingTools()
+    {
+        var tools = KubernetesTarget.ParseTools("minikube ok v1.39.0\nkubectl missing\nhelm ok v4.3.3+gcd79a89\n");
+        Assert.Equal("v1.39.0", tools["minikube"]);
+        Assert.Null(tools["kubectl"]);
+        Assert.Equal("v4.3.3+gcd79a89", tools["helm"]);
+    }
+
+    [Theory]
+    [InlineData("Running\n", true)]
+    [InlineData("Stopped\n", false)]
+    [InlineData("Nonexistent\n", false)]
+    public void IsRunning_ReadsHostState(string output, bool running) =>
+        Assert.Equal(running, KubernetesTarget.IsRunning(output));
+
+    [Fact]
+    public void WithHostNames_RewritesBeforeTheKubernetesPluginAndReplacesEarlierBlocks()
+    {
+        const string corefile = ".:53 {\n    errors\n    health\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n       pods insecure\n    }\n    forward . /etc/resolv.conf\n}\n";
+        var hosts = new List<KubernetesHostName> { new() { Name = "web.localhost", Service = "web-app" } };
+        var once = KubernetesOrchestrator.WithHostNames(corefile, hosts, "default");
+        var twice = KubernetesOrchestrator.WithHostNames(once, hosts, "default");
+
+        Assert.Equal(once, twice);
+        Assert.Contains("name exact web.localhost web-app.default.svc.cluster.local", once);
+        Assert.Contains("answer name web-app.default.svc.cluster.local web.localhost", once);
+        Assert.True(once.IndexOf("rewrite stop", StringComparison.Ordinal) < once.IndexOf("kubernetes cluster.local", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Platforms_KubernetesBundleManifestAddsKubernetesAndLinux()
+    {
+        Assert.Equal(WorkloadPlatforms.KubernetesPlatforms, WorkloadPlatforms.FromFileNames([KubernetesBundle.ManifestFileName]));
+        Assert.Equal(ContainerPlatforms.Linux, WorkloadPlatforms.FromFileNames(["docker-compose.app.linux.yml"]));
+        Assert.Equal(ContainerPlatforms.Linux | ContainerPlatforms.Kubernetes, ContainerPlatformSettings.ParseCliValue("kubernetes"));
+    }
+}

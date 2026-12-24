@@ -99,6 +99,10 @@ public sealed class DekomposeRuleSet
     [YamlMember(Alias = "depends-on")]
     public Dictionary<string, List<string>> DependsOn { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Settings used only when dekompose targets Kubernetes (<c>--runtime kubernetes</c>); compose output ignores them.</summary>
+    [YamlMember(Alias = "kubernetes")]
+    public DekomposeKubernetes? Kubernetes { get; set; }
+
     /// <summary>
     /// Services to restart once, keyed by compose service name, after any of the listed services finishes during an up.
     /// For a service that reads state at startup that a later job writes, such as routes a registration job adds.
@@ -229,6 +233,30 @@ public sealed class DekomposeDevCommand
     /// <summary>host (Windows, in the first mounted folder) or container (compose exec in the service).</summary>
     [YamlMember(Alias = "in")]
     public string In { get; set; } = "container";
+}
+
+public sealed class DekomposeKubernetes
+{
+    /// <summary>Controllers the chart's custom kinds need to run, applied from their published manifests before the chart is installed.</summary>
+    [YamlMember(Alias = "controllers")]
+    public List<DekomposeKubernetesController> Controllers { get; set; } = new();
+
+    /// <summary>Helm values applied after all others when the chart is installed on the local cluster (for example one replica per workload).</summary>
+    [YamlMember(Alias = "values")]
+    public Dictionary<string, object?> Values { get; set; } = new();
+}
+
+public sealed class DekomposeKubernetesController
+{
+    [YamlMember(Alias = "name")]
+    public string Name { get; set; } = string.Empty;
+
+    [YamlMember(Alias = "namespace")]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>URL of the controller's install manifest, applied with kubectl.</summary>
+    [YamlMember(Alias = "manifest")]
+    public string Manifest { get; set; } = string.Empty;
 }
 
 public sealed class DekomposeTargetOs

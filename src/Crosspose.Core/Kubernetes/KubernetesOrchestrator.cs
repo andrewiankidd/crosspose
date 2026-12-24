@@ -1,0 +1,318 @@
+using System.Text;
+using Crosspose.Core.Diagnostics;
+using Crosspose.Core.Orchestration;
+using Microsoft.Extensions.Logging;
+
+namespace Crosspose.Core.Kubernetes;
+
+public sealed record KubernetesStepResult(bool Succeeded, string Output);
+
+/// <summary>
+/// Installs a Kubernetes bundle on the local minikube cluster: controllers and placeholder CRDs first, then the cluster
+/// objects dekompose wrote (infra, secrets, alias Services), then the chart with helm, then forwards for host names.
+/// </summary>
+public sealed class KubernetesOrchestrator
+{
+    private const string HostNamesBegin = "# crosspose host-names begin";
+    private const string HostNamesEnd = "# crosspose host-names end";
+
+    private readonly ProcessRunner _runner;
+    private readonly ILogger _logger;
+    private readonly Func<string, string?> _environment;
+
+    public KubernetesOrchestrator(ProcessRunner runner, ILogger logger, Func<string, string?>? environment = null)
+    {
+        _runner = runner;
+        _logger = logger;
+        _environment = environment ?? Environment.GetEnvironmentVariable;
+    }
+
+    public async Task<KubernetesStepResult> UpAsync(string bundleDirectory, CancellationToken cancellationToken = default)
+    {
+        var bundle = KubernetesBundle.Load(bundleDirectory);
+        var root = Path.Combine(bundleDirectory, KubernetesBundle.Folder);
+        var output = new StringBuilder();
+
+        var steps = new (string Name, Func<Task<KubernetesStepResult>> Run)[]
+        {
+            ("cluster", () => EnsureClusterAsync(cancellationToken)),
+            ("registry", () => Step("registry", RegistryScript(bundle.Namespace), cancellationToken)),
+            ("controllers", () => Step("controllers", ControllersScript(bundle), cancellationToken)),
+            ("kinds", () => Step("kinds", KindsScript(bundle), cancellationToken)),
+            ("builds", () => Step("builds", BuildsScript(bundle, root), cancellationToken)),
+            ("cluster-objects", () => Step("cluster-objects", ClusterObjectsScript(bundle, root), cancellationToken)),
+            ("host-names", () => ApplyHostNamesAsync(bundle, cancellationToken)),
+            ("node-labels", () => Step("node-labels", NodeLabelsScript(bundle), cancellationToken)),
+            ("helm", () => Step("helm", HelmScript(bundle, root), cancellationToken)),
+            ("service-accounts", () => Step("service-accounts", ServiceAccountsScript(bundle.Namespace), cancellationToken)),
+            ("forwards", () => Step("forwards", ForwardsScript(bundle), cancellationToken)),
+        };
+
+        foreach (var (name, run) in steps)
+        {
+            _logger.LogInformation("Kubernetes up: {Step}", name);
+            var result = await run().ConfigureAwait(false);
+            output.AppendLine(result.Output.TrimEnd());
+            if (!result.Succeeded)
+                return new KubernetesStepResult(false, output.ToString());
+        }
+
+        var pods = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} get pods\n", cancellationToken).ConfigureAwait(false);
+        output.AppendLine(pods.StandardOutput.TrimEnd());
+        return new KubernetesStepResult(true, output.ToString());
+    }
+
+    public async Task<KubernetesStepResult> DownAsync(string bundleDirectory, CancellationToken cancellationToken = default)
+    {
+        var bundle = KubernetesBundle.Load(bundleDirectory);
+        var root = Path.Combine(bundleDirectory, KubernetesBundle.Folder);
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
+        script.AppendLine(StopForwards(bundle));
+        script.AppendLine($"helm uninstall {KubernetesTarget.Quote(bundle.Release)} -n {ns} --wait --timeout 5m || true");
+        foreach (var file in bundle.Cluster)
+            script.AppendLine($"kubectl delete -n {ns} --ignore-not-found -f {KubernetesTarget.Quote(Interpolated(root, file))} || true");
+        return await Step("down", script.ToString(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<KubernetesStepResult> EnsureClusterAsync(CancellationToken cancellationToken)
+    {
+        var status = await KubernetesTarget.RunAsync(_runner, KubernetesTarget.StatusScript, cancellationToken).ConfigureAwait(false);
+        if (KubernetesTarget.IsRunning(status.StandardOutput))
+            return await Step("cluster", $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl config use-context {KubernetesTarget.Profile} >/dev/null && echo 'minikube {KubernetesTarget.Profile} is running'\n", cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("Starting minikube profile {Profile} ({State}); a first start pulls its base image.", KubernetesTarget.Profile, status.StandardOutput.Trim());
+        return await Step("cluster", KubernetesTarget.StartScript, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<KubernetesStepResult> Step(string name, string script, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(script)) return new KubernetesStepResult(true, string.Empty);
+        var result = await KubernetesTarget.RunAsync(_runner, script, cancellationToken).ConfigureAwait(false);
+        var text = (result.StandardOutput + "\n" + result.StandardError).Trim();
+        if (!result.IsSuccess)
+            _logger.LogError("event=kubernetes.up.step_failed step={Step} exit={Exit} error={Error}", name, result.ExitCode, Tail(text));
+        return new KubernetesStepResult(result.IsSuccess, text);
+    }
+
+    internal static string RegistryScript(string ns)
+    {
+        var q = KubernetesTarget.Quote(ns);
+        var secret = KubernetesTarget.RegistrySecret;
+        // Podman's sign-ins (refreshed by Doctor and by compose up) become the namespace's pull secret.
+        return $$"""
+            set -e
+            export PATH="/usr/local/bin:$PATH"
+            kubectl create namespace {{q}} --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+            AUTH="${REGISTRY_AUTH_FILE:-${XDG_RUNTIME_DIR:-/run/user/0}/containers/auth.json}"
+            [ -s "$AUTH" ] || AUTH="$HOME/.docker/config.json"
+            if [ -s "$AUTH" ]; then
+              kubectl -n {{q}} create secret generic {{secret}} --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$AUTH" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+              kubectl -n {{q}} patch serviceaccount default -p '{"imagePullSecrets":[{"name":"{{secret}}"}]}' >/dev/null
+              echo "Registry sign-ins from $AUTH copied to secret {{secret}}"
+            else
+              echo "event=kubernetes.registry.no_auth No podman sign-ins found; private images will not pull. Run Doctor with --fix." >&2
+            fi
+            """;
+    }
+
+    internal static string ControllersScript(KubernetesBundle bundle)
+    {
+        if (bundle.Controllers.Count == 0) return string.Empty;
+        var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\n");
+        foreach (var c in bundle.Controllers)
+        {
+            var ns = KubernetesTarget.Quote(string.IsNullOrWhiteSpace(c.Namespace) ? c.Name : c.Namespace);
+            script.AppendLine($"kubectl create namespace {ns} --dry-run=client -o yaml | kubectl apply -f - >/dev/null");
+            script.AppendLine($"kubectl apply --server-side --force-conflicts -n {ns} -f {KubernetesTarget.Quote(c.Manifest)} >/dev/null");
+            script.AppendLine($"kubectl -n {ns} rollout status deployment --timeout=300s");
+            script.AppendLine($"echo 'Controller {c.Name} ready'");
+        }
+        script.AppendLine("kubectl wait --for=condition=Established crd --all --timeout=120s >/dev/null");
+        return script.ToString();
+    }
+
+    internal static string KindsScript(KubernetesBundle bundle)
+    {
+        if (bundle.Kinds.Count == 0) return string.Empty;
+        var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\n");
+        foreach (var kind in bundle.Kinds)
+        {
+            // A kind the cluster serves (from a controller or earlier install) is left alone.
+            script.AppendLine($"if ! kubectl api-resources --api-group={KubernetesTarget.Quote(kind.Group)} -o name 2>/dev/null | grep -qx {KubernetesTarget.Quote($"{kind.Plural}.{kind.Group}")}; then");
+            script.AppendLine("cat <<'CROSSPOSE_CRD' | kubectl apply -f - >/dev/null");
+            script.AppendLine(kind.PlaceholderCrd());
+            script.AppendLine("CROSSPOSE_CRD");
+            script.AppendLine($"echo 'Placeholder CRD for {kind.Kind} ({kind.ApiVersion}); nothing acts on these objects'");
+            script.AppendLine("fi");
+        }
+        script.AppendLine("kubectl wait --for=condition=Established crd --all --timeout=120s >/dev/null");
+        return script.ToString();
+    }
+
+    internal static string BuildsScript(KubernetesBundle bundle, string root)
+    {
+        if (bundle.Builds.Count == 0) return string.Empty;
+        var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\n");
+        foreach (var build in bundle.Builds)
+        {
+            var image = KubernetesTarget.Quote(build.Image);
+            var context = KubernetesTarget.Quote(WslRunner.ToWslPath(Path.Combine(root, build.Context)));
+            script.AppendLine($"if minikube -p {KubernetesTarget.Profile} image ls 2>/dev/null | grep -q {KubernetesTarget.Quote(build.Image.Split(':')[0])}; then echo 'Image {build.Image} already built'; else");
+            script.AppendLine($"  minikube -p {KubernetesTarget.Profile} image build -t {image} {context}");
+            // The image is in containerd now; the build cache would otherwise keep a second copy of every layer.
+            script.AppendLine($"  minikube -p {KubernetesTarget.Profile} ssh -- sudo buildctl prune --all >/dev/null || true");
+            script.AppendLine("fi");
+        }
+        return script.ToString();
+    }
+
+    private string ClusterObjectsScript(KubernetesBundle bundle, string root)
+    {
+        var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\n");
+        foreach (var file in bundle.Cluster)
+        {
+            WriteInterpolated(root, file);
+            script.AppendLine($"kubectl apply -n {KubernetesTarget.Quote(bundle.Namespace)} -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))}");
+        }
+        return script.ToString();
+    }
+
+    private string HelmScript(KubernetesBundle bundle, string root)
+    {
+        var args = new StringBuilder();
+        foreach (var values in bundle.Values)
+        {
+            WriteInterpolated(root, values);
+            args.Append(" -f ").Append(KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, values))));
+        }
+        foreach (var set in bundle.Set)
+            args.Append(" --set ").Append(KubernetesTarget.Quote(KubernetesBundle.Interpolate(set, _environment)));
+        var chart = KubernetesTarget.Quote(WslRunner.ToWslPath(Path.Combine(root, bundle.Chart)));
+        var release = KubernetesTarget.Quote(bundle.Release);
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        // A first install that failed leaves a release helm will not upgrade; it is removed and installed again.
+        // Client-side apply, as Argo CD uses: rendered fields set to null fail CRD validation under server-side apply.
+        return $"""
+            set -e
+            export PATH="/usr/local/bin:$PATH"
+            if helm -n {ns} history {release} -o json >/dev/null 2>&1 && ! helm -n {ns} history {release} -o json | grep -q '"status":"deployed"'; then
+              helm -n {ns} uninstall {release} --wait --timeout 5m >/dev/null
+              echo 'Removed release {bundle.Release}, which has no deployed revision'
+            fi
+            helm upgrade --install {release} {chart} -n {ns}{args} --server-side=false --timeout 10m
+            """;
+    }
+
+    internal static string NodeLabelsScript(KubernetesBundle bundle)
+    {
+        if (bundle.NodeLabels.Count == 0) return string.Empty;
+        var labels = string.Join(' ', bundle.NodeLabels.Select(kv => KubernetesTarget.Quote($"{kv.Key}={kv.Value}")));
+        return $"set -e\nexport PATH=\"/usr/local/bin:$PATH\"\nkubectl label nodes --all --overwrite {labels} >/dev/null\necho 'Node labelled {string.Join(", ", bundle.NodeLabels.Select(kv => $"{kv.Key}={kv.Value}"))} for the chart node selectors'\n";
+    }
+
+    internal static string ServiceAccountsScript(string ns)
+    {
+        var q = KubernetesTarget.Quote(ns);
+        var secret = KubernetesTarget.RegistrySecret;
+        // Pods take pull secrets from their ServiceAccount when created, so pods of an account the chart just made are recreated.
+        return $$"""
+            export PATH="/usr/local/bin:$PATH"
+            kubectl -n {{q}} get secret {{secret}} >/dev/null 2>&1 || exit 0
+            for sa in $(kubectl -n {{q}} get serviceaccounts -o jsonpath='{.items[*].metadata.name}'); do
+              if ! kubectl -n {{q}} get serviceaccount "$sa" -o jsonpath='{.imagePullSecrets[*].name}' | grep -qw {{secret}}; then
+                kubectl -n {{q}} patch serviceaccount "$sa" --type=json -p '[{"op":"add","path":"/imagePullSecrets","value":[{"name":"{{secret}}"}]}]' >/dev/null
+                kubectl -n {{q}} delete pods --field-selector "spec.serviceAccountName=$sa" --wait=false >/dev/null 2>&1 || true
+                echo "Pull secret added to service account $sa"
+              fi
+            done
+            exit 0
+            """;
+    }
+
+    private async Task<KubernetesStepResult> ApplyHostNamesAsync(KubernetesBundle bundle, CancellationToken cancellationToken)
+    {
+        if (bundle.HostNames.Count == 0) return new KubernetesStepResult(true, string.Empty);
+        var read = await KubernetesTarget.RunAsync(_runner, "export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}'\n", cancellationToken).ConfigureAwait(false);
+        if (!read.IsSuccess)
+        {
+            _logger.LogError("event=kubernetes.host_names.coredns_read_failed error={Error}", read.StandardError.Trim());
+            return new KubernetesStepResult(false, read.StandardError);
+        }
+        var updated = WithHostNames(read.StandardOutput, bundle.HostNames, bundle.Namespace);
+        if (updated == read.StandardOutput.Replace("\r\n", "\n"))
+            return new KubernetesStepResult(true, "Cluster DNS already answers the host names");
+        var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\nF=$(mktemp)\ncat > \"$F\" <<'CROSSPOSE_COREFILE'\n");
+        script.Append(updated.TrimEnd('\n')).Append('\n');
+        script.AppendLine("CROSSPOSE_COREFILE");
+        script.AppendLine("kubectl -n kube-system create configmap coredns --from-file=Corefile=\"$F\" --dry-run=client -o yaml | kubectl replace -f - >/dev/null");
+        script.AppendLine("rm -f \"$F\"");
+        script.AppendLine("kubectl -n kube-system rollout restart deployment coredns >/dev/null && kubectl -n kube-system rollout status deployment coredns --timeout=120s >/dev/null");
+        script.AppendLine($"echo 'Cluster DNS answers {string.Join(", ", bundle.HostNames.Select(h => h.Name))}'");
+        return await Step("host-names", script.ToString(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Puts one CoreDNS rewrite per host name, answering with the name asked for, in front of the kubernetes plugin.</summary>
+    internal static string WithHostNames(string corefile, IReadOnlyList<KubernetesHostName> hostNames, string ns)
+    {
+        var lines = corefile.Replace("\r\n", "\n").Split('\n').ToList();
+        var begin = lines.FindIndex(l => l.Trim() == HostNamesBegin);
+        var end = lines.FindIndex(l => l.Trim() == HostNamesEnd);
+        if (begin >= 0 && end > begin) lines.RemoveRange(begin, end - begin + 1);
+
+        var anchor = lines.FindIndex(l => l.TrimStart().StartsWith("kubernetes ", StringComparison.Ordinal));
+        if (anchor < 0) anchor = lines.FindIndex(l => l.TrimEnd().EndsWith('{')) + 1;
+        var indent = new string(' ', Math.Max(4, lines.ElementAtOrDefault(anchor)?.TakeWhile(c => c == ' ').Count() ?? 4));
+        var block = new List<string> { indent + HostNamesBegin };
+        foreach (var host in hostNames)
+        {
+            var target = $"{host.Service}.{ns}.svc.cluster.local";
+            block.Add($"{indent}rewrite stop {{");
+            block.Add($"{indent}    name exact {host.Name} {target}");
+            block.Add($"{indent}    answer name {target} {host.Name}");
+            block.Add($"{indent}}}");
+        }
+        block.Add(indent + HostNamesEnd);
+        lines.InsertRange(anchor, block);
+        return string.Join('\n', lines);
+    }
+
+    internal static string ForwardsScript(KubernetesBundle bundle)
+    {
+        var forwarded = bundle.HostNames.Where(h => h.Ports.Count > 0).ToList();
+        if (forwarded.Count == 0) return string.Empty;
+        var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\nmkdir -p /run/crosspose\n");
+        script.AppendLine(StopForwards(bundle));
+        foreach (var host in forwarded)
+        {
+            var ports = string.Join(' ', host.Ports.Select(p => $"{p}:{p}"));
+            var id = $"forward-{bundle.Release}-{host.Service}";
+            // Restarted in a loop: a port-forward ends when the pod behind the Service is replaced.
+            script.AppendLine($"setsid sh -c 'while true; do kubectl -n {bundle.Namespace} port-forward --address 0.0.0.0 svc/{host.Service} {ports}; sleep 2; done' >/var/log/crosspose-{id}.log 2>&1 < /dev/null &");
+            script.AppendLine($"echo $! > /run/crosspose/{id}.pid");
+            script.AppendLine($"echo 'Forwarding {host.Name} ports {string.Join(",", host.Ports)} from the distro (log /var/log/crosspose-{id}.log)'");
+        }
+        return script.ToString();
+    }
+
+    private static string StopForwards(KubernetesBundle bundle)
+    {
+        var script = new StringBuilder();
+        foreach (var host in bundle.HostNames.Where(h => h.Ports.Count > 0))
+        {
+            var pid = $"/run/crosspose/forward-{bundle.Release}-{host.Service}.pid";
+            script.AppendLine($"if [ -f {pid} ]; then kill -- -$(cat {pid}) 2>/dev/null || kill $(cat {pid}) 2>/dev/null; rm -f {pid}; fi");
+        }
+        return script.ToString();
+    }
+
+    private static string Interpolated(string root, string relative) => Path.Combine(root, ".run", relative);
+
+    private void WriteInterpolated(string root, string relative)
+    {
+        var target = Interpolated(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, KubernetesBundle.Interpolate(File.ReadAllText(Path.Combine(root, relative)), _environment));
+    }
+
+    private static string Tail(string text) => text.Length <= 800 ? text : text[^800..];
+}

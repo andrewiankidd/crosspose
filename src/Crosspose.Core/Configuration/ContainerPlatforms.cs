@@ -6,7 +6,9 @@ public enum ContainerPlatforms
     None = 0,
     Linux = 1,
     Windows = 2,
-    Both = Linux | Windows
+    Both = Linux | Windows,
+    /// <summary>A Kubernetes bundle: the chart runs on minikube, which itself runs on Podman in the distro.</summary>
+    Kubernetes = 4
 }
 
 public static class ContainerPlatformSettings
@@ -35,6 +37,7 @@ public static class ContainerPlatformSettings
         "linux" => ContainerPlatforms.Linux,
         "windows" => ContainerPlatforms.Windows,
         "both" => ContainerPlatforms.Both,
+        "kubernetes" => ContainerPlatforms.Linux | ContainerPlatforms.Kubernetes,
         _ => null
     };
 }

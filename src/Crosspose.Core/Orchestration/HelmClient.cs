@@ -139,6 +139,19 @@ public sealed class HelmClient
         return result.StandardOutput ?? string.Empty;
     }
 
+    /// <summary>Packages a chart directory into <paramref name="destinationDir"/>; returns the tgz path, or null when helm fails.</summary>
+    public async Task<string?> PackageAsync(string chartDirectory, string destinationDir, CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(destinationDir);
+        var result = await _runner.RunAsync(HelmCommand, $"package \"{chartDirectory}\" --destination \"{destinationDir}\"", cancellationToken: cancellationToken);
+        if (!result.IsSuccess)
+        {
+            _logger.LogWarning("event=helm.package_failed chart={Chart} error={Error}", chartDirectory, result.StandardError.Trim());
+            return null;
+        }
+        return Directory.GetFiles(destinationDir, "*.tgz").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    }
+
     /// <summary>
     /// Pulls a chart tgz into <paramref name="destinationDir"/> and returns the path of the
     /// downloaded file, or null if the pull failed.
