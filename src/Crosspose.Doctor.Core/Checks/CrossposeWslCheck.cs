@@ -49,10 +49,11 @@ public sealed class CrossposeWslCheck : ICheckFix
             return CheckResult.Failure($"WSL distro '{targetDistro}' not found.");
         }
 
-        var ping = await runner.RunAsync("wsl", $"-d {targetDistro} -- echo ok", cancellationToken: cancellationToken);
-        if (!ping.IsSuccess)
+        var probe = await Crosspose.Core.Orchestration.WslProbe.ProbeAsync(runner, targetDistro, cancellationToken: cancellationToken);
+        if (!probe.Responsive)
         {
-            return CheckResult.Failure($"WSL distro '{targetDistro}' is registered but not accessible.");
+            logger.LogWarning("event=doctor.wsl.distro_unresponsive distro={Distro} hung={Hung}", targetDistro, probe.Hung);
+            return CheckResult.Failure(probe.Detail);
         }
 
         var auth = await runner.RunAsync("wsl", $"-d {targetDistro} --user {user} -- echo ok", cancellationToken: cancellationToken);
