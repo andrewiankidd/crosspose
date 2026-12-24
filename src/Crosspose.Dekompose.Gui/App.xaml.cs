@@ -11,6 +11,7 @@ public partial class App : Application
     public static List<string> ExtraValuesPaths { get; } = new();
     public static string? InitialProfiles { get; private set; }
     public static string? InitialTargetOs { get; private set; }
+    public static string? InitialRuntime { get; private set; }
     public static bool AutoRun { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -25,6 +26,7 @@ public partial class App : Application
         bool includeInfra = false;
         bool remapPorts = false;
 
+        Crosspose.Ui.GuiSnapshot.Attach(this, e.Args);
         var queue = new Queue<string>(e.Args);
         while (queue.Count > 0)
         {
@@ -52,6 +54,9 @@ public partial class App : Application
                     break;
                 case "--target-os":
                     if (queue.Count > 0) InitialTargetOs = queue.Dequeue();
+                    break;
+                case "--runtime":
+                    if (queue.Count > 0) InitialRuntime = queue.Dequeue().Trim().ToLowerInvariant();
                     break;
                 case "--dekompose-config":
                     if (queue.Count > 0) dekomposeConfig = queue.Dequeue();

@@ -13,19 +13,11 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Linux stacks need no Administrator; only the Windows port proxy and firewall fixes do, and they elevate on their own.
         if (!AppDataLocator.IsRunningElevated)
-        {
-            MessageBox.Show(
-                "Crosspose requires Administrator privileges to manage port proxies, " +
-                "firewall rules, and Docker/WSL services.\n\n" +
-                "Please relaunch from an elevated terminal:\n\n" +
-                "Start-Process powershell -Verb RunAs -ArgumentList '-NoExit','-Command','dotnet run --project src/Crosspose.Gui'",
-                "Crosspose — Administrator required",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            Shutdown(1);
-            return;
-        }
+            System.Diagnostics.Trace.TraceWarning("event=gui.not_elevated Port proxy and firewall fixes need Administrator; everything else runs as the user.");
+
+        Crosspose.Ui.GuiSnapshot.Attach(this, e.Args);
 
         var cfg = CrossposeConfigurationStore.Load();
         if (cfg.Compose.Gui.DarkMode == true)

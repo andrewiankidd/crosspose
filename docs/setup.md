@@ -9,7 +9,7 @@ Install two things by hand:
 - [Git for Windows](https://git-scm.com/download/win), to clone the repository.
 - The [.NET SDK](https://dotnet.microsoft.com/download), version 10 or later.
 
-Then, from an elevated terminal:
+Then, from a terminal. It must be elevated when Doctor has to enable WSL itself or set up Windows containers (their port proxy and firewall fixes need Administrator); with WSL already enabled, Linux stacks and the GUIs run as your user:
 
 ```powershell
 git clone https://github.com/andrewiankidd/crosspose

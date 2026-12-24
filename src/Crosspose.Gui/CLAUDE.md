@@ -6,6 +6,8 @@ See also: [root CLAUDE.md](../../CLAUDE.md)
 
 Main WPF dashboard for Crosspose. Provides a container/image/volume management interface with sidebar navigation, launches Doctor.Gui and Dekompose.Gui as sub-tools.
 
+Starts without Administrator (logs `event=gui.not_elevated`); only the Windows port proxy and firewall fixes need it, and they elevate Doctor themselves. `--screenshot <png>` renders the main window off-screen and exits (`Crosspose.Ui.GuiSnapshot`).
+
 ## Sidebar Views
 
 - **Setup**: Charts (browse/pull Helm chart tgz files), Compose Bundles (dekomposed zip bundles ready for deployment)

@@ -28,11 +28,21 @@ The output page maps to CLI flags:
 - Compression -> `--compress`
 - Infra -> `--infra`
 - Remap Ports -> `--remap-ports`
+- Target -> `--runtime`: `compose` (default) or `kubernetes` (experimental). Kubernetes writes a bundle that `crosspose up` installs with helm on minikube; it runs Linux workloads only, so Target OS is fixed to `linux`. See [Kubernetes target](../configuration.md#kubernetes-target).
+- Target OS -> `--target-os`
+- Profiles -> `--profile`
+
+The arguments come from `DekomposeCommandLine` in Dekompose.Core, so the GUI and its tests agree on what the CLI receives. `--runtime <compose|kubernetes>` and `--target-os` on the GUI's own command line preselect the pickers.
+
+![Dekompose GUI with the Kubernetes target](../../assets/screencaps/crosspose-dekompose-gui-kubernetes.png)
 
 When Infra is enabled, the GUI persists any new Doctor checks (ACR auth, port proxy) into `crosspose.yml` via `DoctorCheckRegistrar`.
 
 ## Execution log
 The Execution Log panel streams process output from the underlying CLI run. This is the same stdout/stderr you would see in the CLI, captured through `Crosspose.Core.Diagnostics.ProcessRunner`.
+
+## Documentation screenshots
+Every GUI (Crosspose, Doctor, Dekompose) accepts `--screenshot <file.png> [--screenshot-delay <seconds>]`. The main window opens off-screen without taking focus, waits for the delay (default 8 s) so its data loads, writes the PNG and exits. Set `CROSSPOSE_PORTABLE_ROOT` to an empty folder first to keep your own sources and settings out of the image.
 
 ## Related docs
 - [Crosspose.Dekompose.Core](../crosspose.dekompose.core/README.md) for output layout and rules.

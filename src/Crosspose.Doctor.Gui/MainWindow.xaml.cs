@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (Crosspose.Ui.GuiSnapshot.IsActive) Crosspose.Ui.GuiSnapshot.Hide(this);
         Title = AppDataLocator.WithPortableSuffix(Title);
         _runner = new ProcessRunner(_loggerFactory.CreateLogger<ProcessRunner>());
         ChecksList.ItemsSource = _items;

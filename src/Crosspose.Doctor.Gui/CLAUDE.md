@@ -6,6 +6,8 @@ See also: [root CLAUDE.md](../../CLAUDE.md) | [Doctor library](../Crosspose.Doct
 
 WPF GUI for Doctor. Lists each prerequisite check with status, description, and a per-item Fix button. Re-verifies after fix completes.
 
+Starts without Administrator (logs `event=doctor.gui.not_elevated`); fixes that need it (port proxy, firewall, services) fail with their own message. References `Crosspose.Ui` for `GuiSnapshot` (`--screenshot <png>`).
+
 ## Windows
 
 - **MainWindow** — check list with auto-run on load, Fix buttons, Fix All button, About/Quit menu, double-click for details. Shows amber offline mode banner when offline mode is active.
