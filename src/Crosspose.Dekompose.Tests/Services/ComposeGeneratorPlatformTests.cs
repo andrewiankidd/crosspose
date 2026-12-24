@@ -612,6 +612,18 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task DependsOn_WaitsForAJobToCompleteAndSkipsAbsentServices()
+    {
+        var rule = new DekomposeRuleSet { Match = "*", DependsOn = { ["api-api"] = new List<string> { "schema-schema", "not-rendered" } } };
+
+        var outDir = await RunWithRules(string.Join("\n---\n", Workload("api", "linux", 80), WaveJob("schema", 0)), rule);
+
+        var deps = DependsOn(outDir, "api-api");
+        Assert.Equal("service_completed_successfully", ((Dictionary<object, object?>)deps["schema-schema"]!)["condition"]);
+        Assert.False(deps.ContainsKey("not-rendered"));
+    }
+
+    [Fact]
     public async Task RestartAfter_IsEmittedAsAnExtensionFieldOnTheServiceOnly()
     {
         var rule = new DekomposeRuleSet { Match = "*", RestartAfter = { ["api-api"] = new List<string> { "worker-worker", " worker-worker ", "" } } };

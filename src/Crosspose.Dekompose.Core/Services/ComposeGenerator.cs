@@ -205,6 +205,7 @@ public sealed class ComposeGenerator
         PinHostNamePorts(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
         RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
         AddSyncWaveDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
+        AddRuleDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.DependsOn);
 
         foreach (var workloadKvp in byWorkload)
         {
@@ -1573,6 +1574,21 @@ public sealed class ComposeGenerator
 
     // Argo CD starts a sync wave only once every earlier wave is healthy; compose gets the same order for jobs in a later wave
     // (a later-wave job that calls an API must not run before that API is up). Same OS only: each OS runs its own compose project.
+    private static void AddRuleDependencies(List<ComposeService> all, IReadOnlyDictionary<string, List<string>> dependsOn)
+    {
+        foreach (var svc in all.Where(s => dependsOn.ContainsKey(s.Name)))
+        {
+            foreach (var name in dependsOn[svc.Name])
+            {
+                var dep = all.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                                  && string.Equals(s.Os, svc.Os, StringComparison.OrdinalIgnoreCase));
+                if (dep is null || ReferenceEquals(dep, svc)) continue;
+                svc.WaveDependsOn[dep.Name] = dep.IsJob ? "service_completed_successfully"
+                    : dep.Healthcheck is not null ? "service_healthy" : "service_started";
+            }
+        }
+    }
+
     private static void AddSyncWaveDependencies(List<ComposeService> all)
     {
         foreach (var job in all.Where(s => s.IsJob && !s.IsInitContainer))
@@ -1643,6 +1659,7 @@ public sealed class ComposeGenerator
         private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _hostNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _restartAfter = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<string>> _dependsOn = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To, HashSet<string> Env)> _urlOverrides;
         private readonly Func<int> _infraPortAllocator;
@@ -1668,6 +1685,7 @@ public sealed class ComposeGenerator
         public IReadOnlyDictionary<string, List<string>> NetworkAliases => _networkAliases;
         public IReadOnlyDictionary<string, string> HostNames => _hostNames;
         public IReadOnlyDictionary<string, List<string>> RestartAfter => _restartAfter;
+        public IReadOnlyDictionary<string, List<string>> DependsOn => _dependsOn;
 
         public bool IsWindowsWorkload(string workload) =>
             _windowsWorkloads.Any(pattern => workload.StartsWith(pattern, StringComparison.OrdinalIgnoreCase));
@@ -1710,6 +1728,14 @@ public sealed class ComposeGenerator
                         context._sharedInfra[infraName.Trim()] = owner.Trim().ToLowerInvariant();
                 foreach (var keep in rule.KeepLoopbackEnv)
                     context._keepLoopbackEnv.Add(keep);
+                foreach (var (service, deps) in rule.DependsOn)
+                {
+                    if (!context._dependsOn.TryGetValue(service, out var merged))
+                        context._dependsOn[service] = merged = new List<string>();
+                    foreach (var dep in deps ?? new List<string>())
+                        if (!string.IsNullOrWhiteSpace(dep) && !merged.Contains(dep.Trim(), StringComparer.OrdinalIgnoreCase))
+                            merged.Add(dep.Trim());
+                }
                 foreach (var (service, triggers) in rule.RestartAfter)
                 {
                     if (!context._restartAfter.TryGetValue(service, out var merged))

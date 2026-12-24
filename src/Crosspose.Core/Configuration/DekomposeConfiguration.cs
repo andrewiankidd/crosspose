@@ -92,6 +92,14 @@ public sealed class DekomposeRuleSet
     public Dictionary<string, DekomposeDevService> Dev { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Extra start order, keyed by compose service name: the service waits for each listed service of the same OS, completed for
+    /// a job, healthy for a service with a healthcheck, otherwise started. Listed services absent from the render are skipped.
+    /// For startup reads that Kubernetes covers with retries or sync waves (an app opening a database a schema job creates).
+    /// </summary>
+    [YamlMember(Alias = "depends-on")]
+    public Dictionary<string, List<string>> DependsOn { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Services to restart once, keyed by compose service name, after any of the listed services finishes during an up.
     /// For a service that reads state at startup that a later job writes, such as routes a registration job adds.
     /// Written to the compose file as <c>x-crosspose-restart-after</c>.
