@@ -574,6 +574,44 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task HostNames_PublishTheContainerPortAndAreUsedInSameOsUrls()
+    {
+        const string web = """
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: web
+            spec:
+              template:
+                spec:
+                  nodeSelector:
+                    kubernetes.io/os: linux
+                  containers:
+                  - name: web
+                    image: web:latest
+                    env:
+                    - name: API_ROOT
+                      value: https://local-dev-svc-api.example.com/sign-in
+                    ports:
+                    - containerPort: 80
+            """;
+        var rule = new DekomposeRuleSet { Match = "*", LocalServiceMatch = { "local-*.example.com" }, HostNames = { ["api-api"] = "api.localhost" } };
+        var manifest = Path.Combine(_tempDir, "manifest.yaml");
+        File.WriteAllText(manifest, Workload("api", "linux", 8080) + "\n---\n" + web);
+        var outDir = Path.Combine(_tempDir, "out");
+
+        await new ComposeGenerator(NullLogger<ComposeGenerator>.Instance, _ => true)
+            .GenerateAsync(manifest, outDir, "test-net", true, true, new[] { rule }, CancellationToken.None);
+
+        var api = File.ReadAllText(Path.Combine(outDir, "docker-compose.api.linux.yml")).Replace("\r\n", "\n");
+        Assert.Contains("- 8080:8080", api);
+        Assert.Contains("aliases:\n        - api.localhost\n", api);
+        var webYaml = File.ReadAllText(Path.Combine(outDir, "docker-compose.web.linux.yml"));
+        Assert.Contains("http://api.localhost:8080/sign-in", webYaml);
+        Assert.DoesNotContain("- 80:80", webYaml);
+    }
+
+    [Fact]
     public async Task RestartAfter_IsEmittedAsAnExtensionFieldOnTheServiceOnly()
     {
         var rule = new DekomposeRuleSet { Match = "*", RestartAfter = { ["api-api"] = new List<string> { "worker-worker", " worker-worker ", "" } } };
