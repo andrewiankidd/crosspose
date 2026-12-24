@@ -1,5 +1,6 @@
 using Crosspose.Core.Configuration;
 using Crosspose.Core.Diagnostics;
+using Crosspose.Core.Orchestration;
 using Microsoft.Extensions.Logging;
 
 namespace Crosspose.Doctor.Core.Checks;
@@ -10,19 +11,9 @@ namespace Crosspose.Doctor.Core.Checks;
 /// </summary>
 public sealed class PodmanApiSocketCheck : ICheckFix
 {
-    // Rootful podman listens on /run/podman, rootless on the user's runtime dir, matching what podman compose hands its provider.
-    public const string SocketVar =
-        "if [ \"$(id -u)\" = 0 ]; then s=/run/podman/podman.sock; else s=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock\"; fi\n";
-
-    public const string ProbeScript = SocketVar +
-        "[ -S \"$s\" ] && podman --url \"unix://$s\" version >/dev/null 2>&1 && echo \"UP=$s\" || echo \"DOWN=$s\"\n";
-
-    public const string StartScript = SocketVar +
-        "mkdir -p \"$(dirname \"$s\")\"\n" +
-        "rm -f \"$s\"\n" +
-        "setsid nohup podman system service --time=0 \"unix://$s\" >/dev/null 2>&1 </dev/null &\n" +
-        "i=0; while [ $i -lt 20 ]; do [ -S \"$s\" ] && podman --url \"unix://$s\" version >/dev/null 2>&1 && { echo \"UP=$s\"; exit 0; }; i=$((i+1)); sleep 0.5; done\n" +
-        "echo \"DOWN=$s\"; exit 1\n";
+    public const string SocketVar = PodmanApiSocket.SocketVar;
+    public const string ProbeScript = PodmanApiSocket.ProbeScript;
+    public const string StartScript = PodmanApiSocket.StartScript;
 
     public string Name => "podman-api-socket";
     public string Description => "Keeps the podman API socket running inside the crosspose WSL distro for Docker Compose.";
@@ -57,16 +48,7 @@ public sealed class PodmanApiSocketCheck : ICheckFix
         return FixResult.Failure("Could not start the podman API socket (podman system service).");
     }
 
-    public static (bool Up, string? Socket) ParseProbe(string? output)
-    {
-        foreach (var raw in (output ?? string.Empty).Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.StartsWith("UP=", StringComparison.Ordinal)) return (true, line[3..]);
-            if (line.StartsWith("DOWN=", StringComparison.Ordinal)) return (false, line[5..]);
-        }
-        return (false, null);
-    }
+    public static (bool Up, string? Socket) ParseProbe(string? output) => PodmanApiSocket.ParseProbe(output);
 
     private static Task<ProcessResult> RunScriptAsync(ProcessRunner runner, string script, CancellationToken cancellationToken) =>
         runner.RunAsync("wsl", $"-d {CrossposeEnvironment.WslDistro} -e sh -s", stdin: script, cancellationToken: cancellationToken);

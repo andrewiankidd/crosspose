@@ -259,6 +259,13 @@ public sealed class ComposeOrchestrator
             env = merged;
         }
 
+        if (platform == ComposePlatform.Podman && Configuration.CrossposeEnvironment.WslUsesDockerCompose)
+        {
+            var socket = await PodmanApiSocket.EnsureAsync(_processRunner, cancellationToken).ConfigureAwait(false);
+            if (!PodmanApiSocket.ParseProbe(socket.StandardOutput).Up)
+                _logger.LogWarning("event=compose.podman.api_socket_failed exit={Exit}", socket.ExitCode);
+        }
+
         // For podman Up: run a concurrent healthcheck driver so containers with
         // service_healthy depends_on conditions can transition out of "starting".
         // crosspose-data has no systemd, so podman's healthcheck timer never fires
