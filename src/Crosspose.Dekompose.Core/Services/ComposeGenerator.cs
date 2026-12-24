@@ -202,7 +202,8 @@ public sealed class ComposeGenerator
 
         Directory.CreateDirectory(outputDirectory);
 
-        RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
+        PinHostNamePorts(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
+        RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
         AddSyncWaveDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
 
         foreach (var workloadKvp in byWorkload)
@@ -1499,7 +1500,38 @@ public sealed class ComposeGenerator
     /// on the shared compose network it must use the target's service name and container port. Rewrites those URLs
     /// between services of the same OS.
     /// </summary>
-    private static void RewriteSameOsUrls(IReadOnlyList<ComposeService> all)
+    /// <summary>
+    /// A service with a host name is published on its container port numbers, so one URL (name and container port) works
+    /// from containers and from a browser on the host. Moves the service's allocated host ports there and repoints every
+    /// URL that addressed the allocated port.
+    /// </summary>
+    private void PinHostNamePorts(IReadOnlyList<ComposeService> all, IReadOnlyDictionary<string, string> hostNames)
+    {
+        if (hostNames.Count == 0) return;
+        var moved = new Dictionary<string, string>();
+        foreach (var svc in all.Where(s => hostNames.ContainsKey(s.Name)))
+        {
+            for (var i = 0; i < svc.Ports.Count; i++)
+            {
+                var parts = svc.Ports[i].Split(':');
+                if (parts.Length != 2 || parts[0] == parts[1] || !int.TryParse(parts[1], out var containerPort)) continue;
+                if (!PortFree(containerPort))
+                    _logger.LogWarning("event=dekompose.host_name.port_in_use service={Service} port={Port} host port is in use on this machine; the stack will not start until it is freed",
+                        svc.Name, containerPort);
+                moved[parts[0]] = parts[1];
+                svc.Ports[i] = $"{parts[1]}:{parts[1]}";
+            }
+        }
+
+        if (moved.Count == 0) return;
+        var url = new Regex(@"(?<prefix>https?://(?:localhost|\$\{NAT_GATEWAY_IP\}|\$\{WSL_HOST_IP\}):)(?<port>\d+)", RegexOptions.IgnoreCase);
+        foreach (var svc in all)
+            foreach (var key in svc.Environment.Keys.ToList())
+                svc.Environment[key] = url.Replace(svc.Environment[key], m =>
+                    moved.TryGetValue(m.Groups["port"].Value, out var to) ? m.Groups["prefix"].Value + to : m.Value);
+    }
+
+    private static void RewriteSameOsUrls(IReadOnlyList<ComposeService> all, IReadOnlyDictionary<string, string> hostNames)
     {
         var url = new Regex(@"(?<scheme>https?)://(?:localhost|\$\{NAT_GATEWAY_IP\}):(?<port>\d+)", RegexOptions.IgnoreCase);
         foreach (var os in new[] { "windows", "linux" })
@@ -1511,7 +1543,7 @@ public sealed class ComposeGenerator
                 foreach (var mapping in svc.Ports)
                 {
                     var parts = mapping.Split(':');
-                    if (parts.Length == 2) targets[parts[0]] = (svc.Name, parts[1]);
+                    if (parts.Length == 2) targets[parts[0]] = (hostNames.TryGetValue(svc.Name, out var hostName) ? hostName : svc.Name, parts[1]);
                 }
             }
 
@@ -1609,6 +1641,7 @@ public sealed class ComposeGenerator
         private readonly HashSet<string> _windowsWorkloads;
         private readonly HashSet<string> _keepLoopbackEnv = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _hostNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _restartAfter = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
         private readonly List<(string From, string To, HashSet<string> Env)> _urlOverrides;
@@ -1633,6 +1666,7 @@ public sealed class ComposeGenerator
         public bool KeepsLoopback(string envName) => _keepLoopbackEnv.Contains(envName);
 
         public IReadOnlyDictionary<string, List<string>> NetworkAliases => _networkAliases;
+        public IReadOnlyDictionary<string, string> HostNames => _hostNames;
         public IReadOnlyDictionary<string, List<string>> RestartAfter => _restartAfter;
 
         public bool IsWindowsWorkload(string workload) =>
@@ -1683,6 +1717,15 @@ public sealed class ComposeGenerator
                     foreach (var trigger in triggers ?? new List<string>())
                         if (!string.IsNullOrWhiteSpace(trigger) && !merged.Contains(trigger.Trim(), StringComparer.OrdinalIgnoreCase))
                             merged.Add(trigger.Trim());
+                }
+                foreach (var (service, hostName) in rule.HostNames)
+                {
+                    if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(hostName)) continue;
+                    context._hostNames[service.Trim()] = hostName.Trim();
+                    if (!context._networkAliases.TryGetValue(service.Trim(), out var aliasList))
+                        context._networkAliases[service.Trim()] = aliasList = new List<string>();
+                    if (!aliasList.Contains(hostName.Trim(), StringComparer.OrdinalIgnoreCase))
+                        aliasList.Add(hostName.Trim());
                 }
                 foreach (var (service, aliases) in rule.NetworkAliases)
                 {

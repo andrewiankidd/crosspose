@@ -61,6 +61,15 @@ public sealed class DekomposeRuleSet
     public Dictionary<string, List<string>> NetworkAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// One name per compose service that both other containers and a browser on the host reach it by, for URLs a browser
+    /// follows (sign-in redirects, script and iframe roots). The name becomes a network alias, the service's container ports
+    /// are published on the same host port numbers, and URLs to the service from services of the same OS use the name
+    /// instead of the compose service name. Use a <c>*.localhost</c> name: browsers resolve it to loopback without a hosts entry.
+    /// </summary>
+    [YamlMember(Alias = "host-names")]
+    public Dictionary<string, string> HostNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Infra defined for both OSes that a mixed render must run only once, keyed by infra name, valued linux or windows.
     /// Services on the other OS reach the kept instance across the OS boundary, so both sides share one store or broker.
     /// Single-OS renders are unaffected.
