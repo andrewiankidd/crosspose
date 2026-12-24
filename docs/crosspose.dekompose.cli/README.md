@@ -15,6 +15,7 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- --chart <path> [options]
 | `--chart <path>` | Helm chart directory, `.tgz`, or OCI ref (`oci://host/repo[:tag]`) |
 | `--chart-version <v>` | Chart version (OCI/repo charts) |
 | `--values <file>` | Values file for Helm templating |
+| `--runtime <compose\|kubernetes>` | `compose` (default) writes compose files; `kubernetes` (experimental) writes a bundle that `crosspose up` installs with helm on minikube. See [Kubernetes target](../configuration.md#kubernetes-target) |
 | `--dekompose-config <file>` | Additional `dekompose.yml` merged before rendering |
 | `--manifest <file>` | Skip Helm; use an already-rendered manifest |
 | `--output <dir>` | Base output folder (default: `./dekompose-outputs`) |

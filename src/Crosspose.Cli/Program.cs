@@ -239,6 +239,8 @@ static string RequireValue(Queue<string> queue, string option)
 
 async Task<int> RunComposeAsync(ComposeOptions composer)
 {
+    if (Crosspose.Core.Kubernetes.KubernetesBundle.IsBundle(composer.Directory))
+        return await RunKubernetesAsync(composer);
     try
     {
         var request = new ComposeExecutionRequest(
@@ -305,6 +307,26 @@ async Task<int> RunComposeAsync(ComposeOptions composer)
     }
 }
 
+
+async Task<int> RunKubernetesAsync(ComposeOptions composer)
+{
+    var kubernetes = new Crosspose.Core.Kubernetes.KubernetesOrchestrator(processRunner, logger);
+    Crosspose.Core.Kubernetes.KubernetesStepResult result;
+    switch (composer.Action)
+    {
+        case ComposeAction.Up:
+            result = await kubernetes.UpAsync(composer.Directory!);
+            break;
+        case ComposeAction.Down:
+            result = await kubernetes.DownAsync(composer.Directory!);
+            break;
+        default:
+            logger.LogError("event=kubernetes.action_unsupported action={Action} A Kubernetes bundle supports up and down; use kubectl in the distro for the rest.", composer.Action.ToCommand());
+            return 1;
+    }
+    Console.WriteLine(result.Output);
+    return result.Succeeded ? 0 : 1;
+}
 
 static bool LaunchedOutsideShell() => !CrossposeEnvironment.IsShellAvailable;
 

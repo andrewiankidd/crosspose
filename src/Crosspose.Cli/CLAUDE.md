@@ -12,6 +12,7 @@ Unified CLI for container operations and compose orchestration across Docker Des
 - `ps [--all|-a]` — aggregate docker+podman container list.
 - `compose <action> [--dir <path>] [--workload <name>] [-d] [--project <name>] [-- <extra>]` — orchestrate compose across both platforms.
 - `up|down|restart|stop|start|logs|top [args...]` — shorthand for `compose <action>`.
+- `up`/`down` on a folder holding `kubernetes/crosspose.kubernetes.yml` go to `KubernetesOrchestrator` (helm on minikube in the distro) instead of compose.
 - `remove --dir <path>` — delete a deployment directory (opposite of `deploy`).
 - `deploy <bundle.zip> [--project <name>] [--version <v>] [--new]` — extract a compose bundle as a deployment. The project is the chart name (`my-chart-3.zip` → `my-chart`) and an existing one is replaced in place, keeping dev mounts; `--new` adds a numbered copy instead.
 

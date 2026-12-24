@@ -141,10 +141,23 @@ if (options.TargetOs is not null && options.ChartPath is null)
     return 1;
 }
 
+var kubernetesRuntime = string.Equals(options.Runtime, "kubernetes", StringComparison.OrdinalIgnoreCase);
+if (!kubernetesRuntime && !string.Equals(options.Runtime, "compose", StringComparison.OrdinalIgnoreCase))
+{
+    logger.LogError("event=dekompose.runtime_unknown runtime={Runtime} Use --runtime compose or --runtime kubernetes.", options.Runtime);
+    return 1;
+}
+if (kubernetesRuntime && options.ChartPath is null)
+{
+    logger.LogError("event=dekompose.kubernetes.needs_chart --runtime kubernetes installs the chart itself, so it needs --chart rather than --manifest.");
+    return 1;
+}
+var renderValuesFiles = new List<string>();
+
 if (renderedManifestPath is null && options.ChartPath is not null)
 {
     logger.LogInformation("Templating Helm chart from {ChartPath}", options.ChartPath);
-    var valuesFiles = new List<string>();
+    var valuesFiles = renderValuesFiles;
     IReadOnlyList<string> targetOsFiles = [];
     if (options.TargetOs is not null)
     {
@@ -235,14 +248,59 @@ if (renderedManifestPath is null)
     return 1;
 }
 
+// A Kubernetes bundle keeps the compose translation beside it: its resolved infra and secrets feed the cluster objects.
+var composeOutputDirectory = kubernetesRuntime ? Path.Combine(targetOutputDirectory, "_compose") : targetOutputDirectory;
 var summary = await composeGenerator.GenerateAsync(
     renderedManifestPath,
-    targetOutputDirectory,
+    composeOutputDirectory,
     networkName,
-    options.IncludeInfraEstimates,
+    options.IncludeInfraEstimates || kubernetesRuntime,
     options.RemapServicePorts,
     ruleSets,
     CancellationToken.None);
+
+if (kubernetesRuntime)
+{
+    if (summary.WindowsServices.Count > 0)
+    {
+        logger.LogError("event=dekompose.kubernetes.windows_workloads workloads={Workloads} The Kubernetes target runs Linux workloads only; pass --target-os linux.", string.Join(",", summary.WindowsServices));
+        return 2;
+    }
+    var helmClient = new Crosspose.Core.Orchestration.HelmClient(runner, loggerFactory.CreateLogger("helm"));
+    await helmClient.EnsureHelmAsync();
+    var chartSource = options.ChartPath!;
+    if (!Directory.Exists(chartSource) && !File.Exists(chartSource))
+    {
+        var pulledChart = await helmClient.PullAsync(chartSource, options.ChartVersion, Path.Combine(targetOutputDirectory, "_chart"));
+        if (pulledChart is null)
+        {
+            logger.LogError("event=dekompose.kubernetes.chart_pull_failed chart={Chart} Sign in to the registry (helm registry login) and retry.", chartSource);
+            return 1;
+        }
+        chartSource = pulledChart;
+    }
+    var packagedChart = File.Exists(chartSource)
+        ? chartSource
+        : await helmClient.PackageAsync(chartSource, Path.Combine(targetOutputDirectory, "_chart"));
+    if (packagedChart is null)
+    {
+        logger.LogError("event=dekompose.kubernetes.chart_package_failed chart={Chart}", chartSource);
+        return 1;
+    }
+    new KubernetesBundleWriter(loggerFactory.CreateLogger<KubernetesBundleWriter>()).Write(new KubernetesBundleInputs(
+        renderedManifestPath,
+        composeOutputDirectory,
+        targetOutputDirectory,
+        packagedChart,
+        DefinitionDeploymentService.SanitizeForCompose(chartInfo?.Name ?? "release"),
+        renderValuesFiles,
+        options.SetValues,
+        ruleSets,
+        composeGenerator.ResolvedSecretKeys,
+        composeGenerator.ResolvedSecretFiles));
+    logger.LogInformation("Kubernetes bundle ready in {OutputDirectory}. Run crosspose up --dir \"{OutputDirectory}\" to install it on minikube.", targetOutputDirectory, targetOutputDirectory);
+    return 0;
+}
 
 var platformConfig = CrossposeConfigurationStore.Load();
 var gate = PlatformGate.Check(platformConfig.EffectivePlatforms, summary.WindowsServices);
@@ -315,6 +373,7 @@ static void PrintUsage()
     Console.WriteLine("  --set <key=value>    Inline helm value override (repeatable); applied after profiles and --values.");
     Console.WriteLine("  --profile <name>     Enable a product and its dependencies from the chart's profiles/ (repeatable or comma-separated); layered before --values.");
     Console.WriteLine("  --target-os <linux|windows>  Target one OS using the variant the chart's dekompose.yml offers under target-os; omit to translate the chart as it is.");
+    Console.WriteLine("  --runtime <compose|kubernetes>  compose (default) writes compose files; kubernetes (experimental) writes a bundle that crosspose up installs with helm on minikube (Linux workloads only).");
     Console.WriteLine("  --dekompose-config <file>  Optional dekompose.yml to merge into crosspose.yml before render.");
     Console.WriteLine("  --manifest <file>    Use an already-rendered manifest instead of running helm.");
     Console.WriteLine("  --output <dir>       Output folder (default: ./dekompose-outputs).");
@@ -348,6 +407,9 @@ static DekomposeOptions ParseArgs(string[] args)
                 break;
             case "--set":
                 result.SetValues.Add(RequireValue(queue, token));
+                break;
+            case "--runtime":
+                result.Runtime = RequireValue(queue, token).Trim().ToLowerInvariant();
                 break;
             case "--target-os":
                 result.TargetOs = RequireValue(queue, token).Trim().ToLowerInvariant();
@@ -520,6 +582,7 @@ internal sealed record DekomposeOptions
     public List<string> SetValues { get; } = new();
     public string? DekomposeConfigPath { get; set; }
     public string? TargetOs { get; set; }
+    public string Runtime { get; set; } = "compose";
     public string? ManifestPath { get; set; }
     public string? OutputDirectory { get; set; }
     public bool CompressOutput { get; set; }

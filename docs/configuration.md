@@ -108,8 +108,30 @@ Each rule is matched against the chart name (glob semantics). The rule can decla
 - `url-overrides`: substring replacements applied to env values after port remapping, each `from` and `to` (an empty `to` blanks the match). Add `env: [NAME, ...]` to limit an entry to those env var names, for example to blank `http://not-deployed` only in the service roots an app skips when empty while other variables keep a value their entrypoints require.
 - `shared-infra`: infra names defined for both OSes that a mixed render runs only once, valued `linux` or `windows` (for example `mssql: linux`). Services on the other OS reach the kept instance through the NAT gateway (Windows to Linux) or the WSL host (Linux to Windows), so both sides share one database or broker. Renders with `--target-os`, or charts whose workloads all share one OS, keep using their own instance.
 - `restart-after`: services to restart once, keyed by compose service name, after any listed service finishes during `up` (for example `app: [register-plugins]`). Use it for a service that reads at startup what a later job writes, such as routes a registration job adds. Dekompose writes it to the compose file as `x-crosspose-restart-after`; on Podman, `up` waits for the listed service to finish, whatever its exit code, then recreates the service once, with the services that depend on it, since some images do not start a second time in the same container. A job that already finished in an earlier `up` does not trigger it.
+- `kubernetes`: settings used only by `--runtime kubernetes`. `controllers` lists controllers the chart's custom kinds need to run, each `name`, `namespace` and `manifest` (the URL of its install manifest), for example Argo Rollouts for a chart whose workloads are Rollouts. See [Kubernetes target](#kubernetes-target).
 - `dev`: per-service dev mode profiles (mount points, local build, watch, debug, commands). See [Dev mode](helm-chart-authoring.md#dev-mode).
 - `env`: (See the [Crosspose.Dekompose.Core doc](crosspose.dekompose.core/README.md)) list of environment rewrite rules that target the infra definitions.
+
+### Kubernetes target
+
+Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, so pair it with `--target-os linux` for a multi-OS chart) installs the chart itself instead of compose files. It still translates the render to compose under `_compose/`, and uses that translation for what a local cluster lacks. The output's `kubernetes/` folder holds:
+
+- `chart/`: the chart, packaged with helm.
+- `values/`: the values files of the render in helm order, including the `--profile` and `target-os` files.
+- `cluster/secrets.json`: every Secret the chart's pods read that the chart does not create (normally synced from a vault), filled from `secret-key-refs`. A key no entry resolves is created empty and logged as `event=dekompose.kubernetes.secret_unresolved`.
+- `cluster/infra.json`: a Deployment and Service per `infra` entry; an entry with `build` becomes an image built inside minikube.
+- `cluster/aliases.json`: a Service under each compose service name that the chart has no Service for, with the container ports, so values written for compose (`http://<compose service>:<container port>`) work in the cluster.
+- `crosspose.kubernetes.yml`: the manifest: release, namespace, chart, values, controllers, the chart's custom kinds, image builds and host names.
+
+`crosspose up --dir <output>` then, in the crosspose distro and as root:
+
+1. Starts the minikube profile `crosspose` on the podman driver (containerd, every CPU, 70% of the distro's memory) when it is not running.
+2. Copies Podman's registry sign-ins into the pull secret `crosspose-registry` and adds it to the namespace's service accounts.
+3. Applies each controller's manifest and waits for it; a custom kind no controller serves gets a placeholder CRD, so the install is accepted and nothing acts on those objects (for example ExternalSecret, VirtualService).
+4. Builds infra images, applies the cluster objects with compose-style `${VAR:-default}` expanded from the environment, and points cluster DNS at the host names (`host-names` and `network-aliases`).
+5. Runs `helm upgrade --install`, then forwards each `host-names` port from the distro so a browser on the host reaches it.
+
+`crosspose down --dir <output>` uninstalls the release and deletes the cluster objects; the cluster keeps running. The release goes in namespace `default`, which in-cluster URLs such as `service.default.svc.cluster.local` name. Doctor registers `kubernetes-tools-wsl` (installs minikube, kubectl and helm in the distro from their release URLs, checksums verified) and `minikube-cluster` (starts the profile) when a deployed or newest dekompose output is a Kubernetes bundle, or with `--platform kubernetes`.
 
 ### `doctor.additional-checks`
 

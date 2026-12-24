@@ -99,6 +99,21 @@ public class CheckCatalogTests
     }
 
     [Fact]
+    public void LoadAll_KubernetesChecksRegisterOnlyForKubernetesWorkloads()
+    {
+        Assert.DoesNotContain(CheckCatalog.LoadAll(), c => c.Name is "kubernetes-tools-wsl" or "minikube-cluster");
+        var checks = CheckCatalog.LoadAll(platforms: ContainerPlatforms.Linux | ContainerPlatforms.Kubernetes);
+        Assert.Contains(checks, c => c.Name == "kubernetes-tools-wsl");
+        Assert.Contains(checks, c => c.Name == "minikube-cluster");
+        Assert.Contains(checks, c => c.Name == "podman-wsl");
+        Assert.DoesNotContain(checks, c => c.Name == "docker-running");
+    }
+
+    [Fact]
+    public void LoadAll_OfflineModeDropsTheToolDownloadCheck() =>
+        Assert.DoesNotContain(CheckCatalog.LoadAll(offlineMode: true, platforms: ContainerPlatforms.Linux | ContainerPlatforms.Kubernetes), c => c.Name == "kubernetes-tools-wsl");
+
+    [Fact]
     public void LoadAll_ContainsWslNetworkingModeCheck()
     {
         var checks = CheckCatalog.LoadAll();
