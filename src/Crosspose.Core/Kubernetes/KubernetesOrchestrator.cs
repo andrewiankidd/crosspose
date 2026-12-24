@@ -62,6 +62,36 @@ public sealed class KubernetesOrchestrator
         return new KubernetesStepResult(true, output.ToString());
     }
 
+    /// <summary>The bundle's pods in its namespace; empty when the cluster cannot be reached (logged).</summary>
+    public async Task<IReadOnlyList<KubernetesPodStatus>> PodsAsync(string bundleDirectory, CancellationToken cancellationToken = default)
+    {
+        var bundle = KubernetesBundle.Load(bundleDirectory);
+        var result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} get pods -o json\n", cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            _logger.LogWarning("event=kubernetes.pods_failed exit={Exit} error={Error}", result.ExitCode, result.StandardError.Trim());
+            return [];
+        }
+        try
+        {
+            return KubernetesPodStatus.Parse(result.StandardOutput);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "event=kubernetes.pods_unreadable");
+            return [];
+        }
+    }
+
+    /// <summary>The last lines a pod logged (all its containers).</summary>
+    public async Task<string> LogsAsync(string bundleDirectory, string pod, int tail = 300, CancellationToken cancellationToken = default)
+    {
+        var bundle = KubernetesBundle.Load(bundleDirectory);
+        var result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} logs {KubernetesTarget.Quote(pod)} --all-containers --tail={tail} 2>&1\n", cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess) _logger.LogWarning("event=kubernetes.logs_failed pod={Pod} exit={Exit}", pod, result.ExitCode);
+        return result.StandardOutput;
+    }
+
     public async Task<KubernetesStepResult> DownAsync(string bundleDirectory, CancellationToken cancellationToken = default)
     {
         var bundle = KubernetesBundle.Load(bundleDirectory);

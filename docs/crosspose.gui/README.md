@@ -38,6 +38,13 @@ The Compose Bundles toolbar surfaces:
 
 Projects are derived from the deployment folders. Selecting a project enables the compose action buttons (Up, Down, Restart, Stop, Start, Remove). These actions call into `Crosspose.Core.Orchestration.ComposeOrchestrator`, which mirrors the CLI behavior for Docker and Podman.
 
+### Kubernetes projects (experimental)
+A bundle written by `dekompose --runtime kubernetes` (Dekompose GUI: Target `kubernetes`, with Compression on so it is listed under Compose Bundles) shows Target `kubernetes`. Deploy and Up install it with helm on minikube, and Down uninstalls it, through `Crosspose.Core.Kubernetes.KubernetesOrchestrator`, the same code `crosspose up` runs. Selecting the project opens the workloads panel: every pod with its ready count, status (CrashLoopBackOff, Completed, ...) and restarts, refreshed with the view, and the selected pod's last 300 log lines. The Status column reads "N/M ready" for the long-running pods. Restart, Stop and Start are compose-only for now.
+
+![Projects view with a Kubernetes project](../../assets/screencaps/crosspose-gui-projects-kubernetes.png)
+
+`--view <Charts|Compose Bundles|Projects|Containers|Images|Volumes>` opens on that view and `--project <name>` selects a project in it; with `--screenshot <png>` this is how the documentation images are made.
+
 ## Containers view
 
 ![Containers view](../../assets/screencaps/crosspose-gui-containers-view.png)

@@ -299,7 +299,7 @@ if (kubernetesRuntime)
         composeGenerator.ResolvedSecretKeys,
         composeGenerator.ResolvedSecretFiles));
     logger.LogInformation("Kubernetes bundle ready in {OutputDirectory}. Run crosspose up --dir \"{OutputDirectory}\" to install it on minikube.", targetOutputDirectory, targetOutputDirectory);
-    return 0;
+    return options.CompressOutput ? CompressOutputFolder() : 0;
 }
 
 var platformConfig = CrossposeConfigurationStore.Load();
@@ -323,7 +323,11 @@ if (!gate.Allowed)
 
 logger.LogInformation("Scaffold complete. Review docker-compose files in {OutputDirectory}.", targetOutputDirectory);
 
-if (options.CompressOutput)
+if (options.CompressOutput) return CompressOutputFolder();
+
+return 0;
+
+int CompressOutputFolder()
 {
     var zipName = Path.GetFileName(targetOutputDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
     var zipPath = Path.Combine(baseOutputDirectory, $"{zipName}.zip");
@@ -360,8 +364,6 @@ if (options.CompressOutput)
 
     return 0;
 }
-
-return 0;
 
 static void PrintUsage()
 {

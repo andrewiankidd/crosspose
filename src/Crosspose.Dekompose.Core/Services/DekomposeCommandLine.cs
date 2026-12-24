@@ -22,9 +22,9 @@ public static class DekomposeCommandLine
 
     public static IReadOnlyList<string> Runtimes { get; } = [ComposeRuntime, KubernetesRuntime];
 
-    /// <summary>The Kubernetes target runs Linux workloads only, so it always renders the chart's Linux variant.</summary>
+    /// <summary>The Kubernetes target runs Linux workloads only: a windows choice becomes linux; mixed renders the chart as is and the CLI refuses Windows workloads.</summary>
     public static string EffectiveTargetOs(string runtime, string targetOs) =>
-        string.Equals(runtime, KubernetesRuntime, StringComparison.OrdinalIgnoreCase) ? "linux" : targetOs;
+        string.Equals(runtime, KubernetesRuntime, StringComparison.OrdinalIgnoreCase) && targetOs == "windows" ? "linux" : targetOs;
 
     public static string Build(DekomposeCommandRequest request)
     {

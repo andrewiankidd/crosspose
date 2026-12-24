@@ -23,13 +23,13 @@ public class DekomposeCommandLineTests
     }
 
     [Theory]
-    [InlineData("mixed")]
-    [InlineData("windows")]
-    [InlineData("linux")]
-    public void Build_KubernetesAlwaysRendersTheLinuxVariant(string targetOs)
+    [InlineData("windows", " --target-os linux")]
+    [InlineData("linux", " --target-os linux")]
+    [InlineData("mixed", "")]
+    public void Build_KubernetesNeverRendersTheWindowsVariant(string targetOs, string expectedTarget)
     {
         var args = DekomposeCommandLine.Build(new DekomposeCommandRequest("web.tgz", ["v.yaml"], "out", Runtime: "kubernetes", TargetOs: targetOs));
 
-        Assert.Equal("--chart \"web.tgz\" --values \"v.yaml\" --output \"out\" --runtime kubernetes --target-os linux", args);
+        Assert.Equal("--chart \"web.tgz\" --values \"v.yaml\" --output \"out\" --runtime kubernetes" + expectedTarget, args);
     }
 }
