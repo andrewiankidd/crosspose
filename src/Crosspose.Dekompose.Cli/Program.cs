@@ -151,6 +151,7 @@ if (renderedManifestPath is null && options.ChartPath is not null)
         try
         {
             targetOsFiles = TargetOsVariants.WriteValuesFiles(ruleSets, options.TargetOs, Path.Combine(targetOutputDirectory, "_target-os"));
+            TargetOsVariants.ApplyHostNames(ruleSets, options.TargetOs);
         }
         catch (TargetOsException ex)
         {
