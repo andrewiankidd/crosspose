@@ -176,8 +176,9 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
     /// </summary>
     public static bool IsRestartLooping(string? state, int exitCode, int restarts, long? startedAtUnix, long nowUnix)
     {
+        // 137/143 is a stop from outside (crosspose stop, distro or machine shutdown), not a crash, unless it kept restarting.
         if (string.Equals(state, "exited", StringComparison.OrdinalIgnoreCase) || string.Equals(state, "stopped", StringComparison.OrdinalIgnoreCase))
-            return exitCode != 0;
+            return exitCode != 0 && !(exitCode is 137 or 143 && restarts < 3);
         return string.Equals(state, "running", StringComparison.OrdinalIgnoreCase)
             && restarts >= 3 && startedAtUnix is { } started && nowUnix - started < 10;
     }
@@ -248,7 +249,8 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
 
         // One-shot jobs (crosspose.job label, or no restart policy on older renders) exiting non-zero are failed jobs, not restart loops; removing them leaves them Created.
         var inspect = await wsl.ExecAsync(
-            ["-d", distro, "--", "podman", "inspect", "--format", "{{.Id}}|{{.HostConfig.RestartPolicy.Name}}", .. stuck.Select(c => c.Id)],
+            // -e runs podman without a shell, which would read the | in the format as a pipe.
+            ["-d", distro, "-e", "podman", "inspect", "--format", "{{.Id}}|{{.HostConfig.RestartPolicy.Name}}", .. stuck.Select(c => c.Id)],
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!inspect.IsSuccess) return stuck;
         var oneShot = inspect.StandardOutput
