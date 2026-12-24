@@ -3,7 +3,7 @@ using YamlDotNet.Serialization;
 
 namespace Crosspose.Core.Orchestration;
 
-internal sealed record PodmanContainerInfo(string Name, string Service, string State, string Status, int ExitCode, string Project = "");
+internal sealed record PodmanContainerInfo(string Name, string Service, string State, string Status, int ExitCode, string Project = "", bool IsJob = false);
 
 internal sealed record ServiceDependency(string Service, string Condition);
 
@@ -103,16 +103,26 @@ internal static class PodmanStartGate
         foreach (var item in doc.RootElement.EnumerateArray())
         {
             var name = item.TryGetProperty("Names", out var names) && names.GetArrayLength() > 0 ? names[0].GetString() ?? "" : "";
-            var service = item.TryGetProperty("Labels", out var labels) && labels.ValueKind == JsonValueKind.Object
-                          && labels.TryGetProperty("io.podman.compose.service", out var s) ? s.GetString() ?? "" : "";
+            var labels = item.TryGetProperty("Labels", out var l) && l.ValueKind == JsonValueKind.Object ? l : default;
+            var service = Label(labels, "io.podman.compose.service", "com.docker.compose.service");
             var state = item.TryGetProperty("State", out var st) ? st.GetString() ?? "" : "";
             var status = item.TryGetProperty("Status", out var ss) ? ss.GetString() ?? "" : "";
             var exit = item.TryGetProperty("ExitCode", out var ec) && ec.TryGetInt32(out var code) ? code : 0;
-            var project = labels.ValueKind == JsonValueKind.Object && labels.TryGetProperty("io.podman.compose.project", out var p) ? p.GetString() ?? "" : "";
-            list.Add(new PodmanContainerInfo(name, service, state, status, exit, project));
+            var project = Label(labels, "io.podman.compose.project", "com.docker.compose.project");
+            var isJob = Label(labels, "crosspose.job").Equals("true", StringComparison.OrdinalIgnoreCase);
+            list.Add(new PodmanContainerInfo(name, service, state, status, exit, project, isJob));
         }
 
         return list;
+    }
+
+    // podman-compose labels io.podman.compose.*; Docker Compose as podman's provider labels com.docker.compose.*.
+    private static string Label(JsonElement labels, params string[] keys)
+    {
+        if (labels.ValueKind != JsonValueKind.Object) return "";
+        foreach (var key in keys)
+            if (labels.TryGetProperty(key, out var v) && v.GetString() is { Length: > 0 } value) return value;
+        return "";
     }
 
     public static bool CanStart(
@@ -133,10 +143,25 @@ internal static class PodmanStartGate
     }
 
     // podman-compose up leaves a project's stopped containers stopped, where docker compose up starts them again.
-    public static IReadOnlySet<string> StoppedInProject(IEnumerable<PodmanContainerInfo> containers, string project) =>
-        containers.Where(c => c.State is "exited" or "stopped" && c.Project.Equals(project, StringComparison.OrdinalIgnoreCase))
-                  .Select(c => c.Name)
-                  .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // A one-shot job that already exited 0 stays finished: starting it again would re-run its work.
+    public static IReadOnlySet<string> StoppedInProject(
+        IEnumerable<PodmanContainerInfo> containers,
+        string project,
+        IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>>? dependencies = null)
+    {
+        var oneShot = OneShotServices(dependencies);
+        return containers.Where(c => c.State is "exited" or "stopped" && c.Project.Equals(project, StringComparison.OrdinalIgnoreCase))
+                         .Where(c => !(c.ExitCode == 0 && (c.IsJob || oneShot.Contains(c.Service))))
+                         .Select(c => c.Name)
+                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static IReadOnlySet<string> OneShotServices(IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>>? dependencies) =>
+        (dependencies ?? new Dictionary<string, IReadOnlyList<ServiceDependency>>())
+            .SelectMany(kv => kv.Value)
+            .Where(d => d.Condition == "service_completed_successfully")
+            .Select(d => d.Service)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // Podman refuses to replace a container another container depends on, so recreating a service takes its dependents with it.
     public static IReadOnlyList<string> WithDependents(
