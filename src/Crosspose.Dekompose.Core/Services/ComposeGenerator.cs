@@ -2348,6 +2348,15 @@ public sealed class ComposeGenerator
 
             }
 
+            public const string InfraLabel = "crosspose.infra";
+
+            internal static string? NamedVolumeSource(string entry)
+            {
+                var parts = entry.Split(':');
+                if (parts.Length < 2 || parts[0].Length == 0 || parts[0].IndexOfAny(['/', '\\', '.', '~', '$']) >= 0) return null;
+                return parts[0];
+            }
+
             public string Name { get; }
             public string Image { get; }
             public Dictionary<string, object?>? Build { get; }
@@ -2416,7 +2425,8 @@ public sealed class ComposeGenerator
                 var service = new Dictionary<string, object?>
                 {
                     ["networks"] = new[] { networkName },
-                    ["restart"] = "on-failure"
+                    ["restart"] = "on-failure",
+                    ["labels"] = new Dictionary<string, string> { [InfraLabel] = "true" }
                 };
                 if (!string.IsNullOrWhiteSpace(Image))
                 {
@@ -2447,17 +2457,14 @@ public sealed class ComposeGenerator
                     ? new Dictionary<string, object?> { ["external"] = true, ["name"] = "nat" }
                     : (object?)new { };
 
-                var compose = new
+                var compose = new Dictionary<string, object?>
                 {
-                    services = new Dictionary<string, object?>
-                    {
-                        [Name] = service
-                    },
-                    networks = new Dictionary<string, object?>
-                    {
-                        [networkName] = infraNetworkDef
-                    }
+                    ["services"] = new Dictionary<string, object?> { [Name] = service },
+                    ["networks"] = new Dictionary<string, object?> { [networkName] = infraNetworkDef }
                 };
+                // Named volumes keep infra data (a seeded database) when compose recreates the container.
+                var named = Volumes.Select(NamedVolumeSource).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+                if (named.Count > 0) compose["volumes"] = named.ToDictionary(v => v, _ => (object?)new Dictionary<string, object?>());
 
                 var path = Path.Combine(outputDirectory, ComposeFile);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);

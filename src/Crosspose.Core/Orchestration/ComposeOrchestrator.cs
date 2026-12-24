@@ -272,6 +272,26 @@ public sealed class ComposeOrchestrator
             }
         }
 
+        if (request.Action == ComposeAction.Up && !podmanForceRecreate && !request.RecreateInfra && extras.All(e => e.StartsWith('-')))
+        {
+            var (all, infra) = InfraServices.Parse(files.Select(f => System.IO.File.ReadAllText(f.FullPath)));
+            if (infra.Count > 0)
+            {
+                var ps = await runner.ExecAsync([.. baseArgs, "ps", "--services", "--filter", "status=running"], env, cancellationToken).ConfigureAwait(false);
+                var running = ps.IsSuccess
+                    ? ps.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    : [];
+                if (!ps.IsSuccess)
+                    _logger.LogWarning("event=compose.infra.running_unknown platform={Platform} exit={Exit} Running infra may be recreated.", platform, ps.ExitCode);
+                if (InfraServices.ServicesToUp(all, infra, running) is { } targets)
+                {
+                    _logger.LogInformation("Leaving running infra as it is (pass --recreate-infra to recreate it): {Infra}", string.Join(", ", running.Where(infra.Contains)));
+                    args.Add("--no-deps");
+                    args.AddRange(targets);
+                }
+            }
+        }
+
         // For podman Up: run a concurrent healthcheck driver so containers with
         // service_healthy depends_on conditions can transition out of "starting".
         // crosspose-data has no systemd, so podman's healthcheck timer never fires

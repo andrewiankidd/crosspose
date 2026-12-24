@@ -84,6 +84,7 @@ public class KubernetesBundleWriterTests : IDisposable
                 {
                     Name = "db", Image = "postgres:16", PortsRaw = { "5432:5432" },
                     Command = "postgres -c 'max_connections=50'",
+                    Volumes = { "db_data:/var/lib/postgresql/data", "./init:/docker-entrypoint-initdb.d" },
                     Environment = { ["POSTGRES_PASSWORD"] = "${DB_PW:-local}" },
                     Healthcheck = new Dictionary<string, object?> { ["test"] = new List<object?> { "CMD-SHELL", "pg_isready -U $$USER" }, ["interval"] = "5s", ["retries"] = 4 }
                 }
@@ -136,6 +137,16 @@ public class KubernetesBundleWriterTests : IDisposable
         Assert.Equal(["sh", "-c", "pg_isready -U $USER"], db["readinessProbe"]!["exec"]!["command"]!.AsArray().Select(a => (string)a!));
         Assert.Equal(4, (int)db["readinessProbe"]!["failureThreshold"]!);
         Assert.Contains(infra, i => (string?)i["kind"] == "Service" && (string?)i["metadata"]!["name"] == "db");
+        var mount = Assert.Single(db["volumeMounts"]!.AsArray())!;
+        Assert.Equal(("db-data", "/var/lib/postgresql/data"), ((string?)mount["name"], (string?)mount["mountPath"]));
+        var claimsFile = Assert.Single(bundle.Persistent);
+        var claim = Assert.Single(JsonNode.Parse(File.ReadAllText(Path.Combine(_tempDir, KubernetesBundle.Folder, claimsFile)))!["items"]!.AsArray())!;
+        Assert.Equal(("PersistentVolumeClaim", "db-data"), ((string?)claim["kind"], (string?)claim["metadata"]!["name"]));
+        Assert.DoesNotContain(bundle.Cluster, c => c == claimsFile);
+
+        var infraCompose = File.ReadAllText(Path.Combine(composeDir, "docker-compose.db.infra.yml"));
+        Assert.Contains("crosspose.infra: true", infraCompose);
+        Assert.Matches(@"(?m)^volumes:\s*\n\s+db_data: \{\}", infraCompose);
 
         Assert.Equal(new Dictionary<string, string> { ["pool"] = "general", ["topology.kubernetes.io/zone"] = "crosspose" }, bundle.NodeLabels);
 
