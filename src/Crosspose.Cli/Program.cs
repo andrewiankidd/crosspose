@@ -147,8 +147,9 @@ static void PrintUsage()
     Console.WriteLine("  volumes prune                        Remove all unused volumes.");
     Console.WriteLine();
     Console.WriteLine("Compose orchestration (workload level):");
-    Console.WriteLine("  up|down|restart|stop|start|logs|top [--dir <path>] [--workload <name>] [-d]");
+    Console.WriteLine("  up|down|restart|stop|start|logs|top [--dir <path>] [--workload <name>] [-d] [--recreate-infra]");
     Console.WriteLine("  compose <action> [--dir <path>] [--workload <name>] [-d] [--project <name>]");
+    Console.WriteLine("                                       up leaves running infra (labelled crosspose.infra) as it is; --recreate-infra recreates it.");
     Console.WriteLine();
     Console.WriteLine("Bundles (dekomposed compose zips):");
     Console.WriteLine("  bundles [list]                       List available bundles.");
@@ -202,6 +203,9 @@ static ComposeOptions ParseComposeArgs(string[] cliArgs)
             case "-d":
                 options.Detached = true;
                 break;
+            case "--recreate-infra":
+                options.RecreateInfra = true;
+                break;
             case "--":
                 while (queue.Count > 0) options.ExtraArgs.Add(queue.Dequeue());
                 break;
@@ -249,7 +253,8 @@ async Task<int> RunComposeAsync(ComposeOptions composer)
             Workload: composer.Workload,
             Detached: composer.Detached,
             ProjectName: composer.ProjectName,
-            AdditionalArguments: composer.ExtraArgs);
+            AdditionalArguments: composer.ExtraArgs,
+            RecreateInfra: composer.RecreateInfra);
 
         var result = await composeOrchestrator.ExecuteAsync(request);
         var hasError = false;

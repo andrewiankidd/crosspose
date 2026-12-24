@@ -7,7 +7,8 @@ public sealed record ComposeExecutionRequest(
     bool Detached = false,
     string? ProjectName = null,
     IReadOnlyList<string>? AdditionalArguments = null,
-    ComposePlatform? Platform = null);
+    ComposePlatform? Platform = null,
+    bool RecreateInfra = false);
 
 public sealed record ComposeExecutionResult(PlatformCommandResult? DockerResult, PlatformCommandResult? PodmanResult)
 {

@@ -71,7 +71,7 @@ public sealed class KubernetesOrchestrator
         script.AppendLine(StopForwards(bundle));
         script.AppendLine($"helm uninstall {KubernetesTarget.Quote(bundle.Release)} -n {ns} --wait --timeout 5m || true");
         foreach (var file in bundle.Cluster)
-            script.AppendLine($"kubectl delete -n {ns} --ignore-not-found -f {KubernetesTarget.Quote(Interpolated(root, file))} || true");
+            script.AppendLine($"kubectl delete -n {ns} --ignore-not-found -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))} || true");
         return await Step("down", script.ToString(), cancellationToken).ConfigureAwait(false);
     }
 
@@ -169,7 +169,7 @@ public sealed class KubernetesOrchestrator
     private string ClusterObjectsScript(KubernetesBundle bundle, string root)
     {
         var script = new StringBuilder("set -e\nexport PATH=\"/usr/local/bin:$PATH\"\n");
-        foreach (var file in bundle.Cluster)
+        foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
         {
             WriteInterpolated(root, file);
             script.AppendLine($"kubectl apply -n {KubernetesTarget.Quote(bundle.Namespace)} -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))}");

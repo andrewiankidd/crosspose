@@ -82,7 +82,9 @@ public sealed class KubernetesBundleWriter
         var secrets = BuildSecrets(documents, inputs, chartSecrets);
         bundle.Cluster.Add(WriteList(clusterDir, "secrets.json", secrets, root));
 
-        var infra = BuildInfra(inputs.ComposeDirectory, root, bundle);
+        var claims = new List<JsonObject>();
+        var infra = BuildInfra(inputs.ComposeDirectory, root, bundle, claims);
+        if (claims.Count > 0) bundle.Persistent.Add(WriteList(clusterDir, "volumes.json", claims, root));
         bundle.Cluster.Add(WriteList(clusterDir, "infra.json", infra, root));
 
         var chartServices = documents.Where(d => Kind(d) == "Service").Select(d => Name(d)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -173,7 +175,7 @@ public sealed class KubernetesBundleWriter
         return result;
     }
 
-    private List<JsonObject> BuildInfra(string composeDirectory, string root, KubernetesBundle bundle)
+    private List<JsonObject> BuildInfra(string composeDirectory, string root, KubernetesBundle bundle, List<JsonObject> claims)
     {
         var result = new List<JsonObject>();
         var deserializer = new DeserializerBuilder().Build();
@@ -221,6 +223,33 @@ public sealed class KubernetesBundleWriter
                 if (Probe(def.GetValueOrDefault("healthcheck")) is { } probe)
                     container["readinessProbe"] = probe;
 
+                var podVolumes = new JsonArray();
+                var mounts = new JsonArray();
+                foreach (var entry in (def.GetValueOrDefault("volumes") as List<object?> ?? []).Select(v => v?.ToString() ?? string.Empty))
+                {
+                    if (NamedVolume(entry) is not { } volume)
+                    {
+                        _logger.LogWarning("event=dekompose.kubernetes.infra_mount_skipped infra={Infra} mount={Mount} Only named volumes carry over to the cluster.", name, entry);
+                        continue;
+                    }
+                    var claim = ClaimName(volume.Name);
+                    if (!claims.Any(c => c["metadata"]?["name"]?.GetValue<string>() == claim))
+                        claims.Add(Object("v1", "PersistentVolumeClaim", claim, new JsonObject
+                        {
+                            ["spec"] = new JsonObject
+                            {
+                                ["accessModes"] = new JsonArray("ReadWriteOnce"),
+                                ["resources"] = new JsonObject { ["requests"] = new JsonObject { ["storage"] = "10Gi" } }
+                            }
+                        }));
+                    if (podVolumes.Any(v => v?["name"]?.GetValue<string>() == claim)) continue;
+                    podVolumes.Add(new JsonObject { ["name"] = claim, ["persistentVolumeClaim"] = new JsonObject { ["claimName"] = claim } });
+                    mounts.Add(new JsonObject { ["name"] = claim, ["mountPath"] = volume.Path, ["readOnly"] = volume.ReadOnly });
+                }
+                if (mounts.Count > 0) container["volumeMounts"] = mounts;
+                var podSpec = new JsonObject { ["containers"] = new JsonArray(container) };
+                if (podVolumes.Count > 0) podSpec["volumes"] = podVolumes;
+
                 var labels = new JsonObject { ["app.kubernetes.io/name"] = name, ["app.kubernetes.io/managed-by"] = "crosspose" };
                 result.Add(Object("apps/v1", "Deployment", name, new JsonObject
                 {
@@ -232,7 +261,7 @@ public sealed class KubernetesBundleWriter
                         ["template"] = new JsonObject
                         {
                             ["metadata"] = new JsonObject { ["labels"] = labels.DeepClone() },
-                            ["spec"] = new JsonObject { ["containers"] = new JsonArray(container) }
+                            ["spec"] = podSpec
                         }
                     }
                 }, labels.DeepClone().AsObject()));
@@ -371,6 +400,19 @@ public sealed class KubernetesBundleWriter
         foreach (var missing in result.Where(h => !servicePorts.ContainsKey(h.Service)))
             _logger.LogWarning("event=dekompose.kubernetes.host_name_no_service name={Name} service={Service} No converted service by that name exposes a port.", missing.Name, missing.Service);
         return result;
+    }
+
+    internal static (string Name, string Path, bool ReadOnly)? NamedVolume(string entry)
+    {
+        var parts = entry.Split(':');
+        if (parts.Length < 2 || parts[0].Length == 0 || parts[0].IndexOfAny(['/', '\\', '.', '~', '$']) >= 0 || !parts[1].StartsWith('/')) return null;
+        return (parts[0], parts[1], parts.Length > 2 && parts[2].Split(',').Contains("ro"));
+    }
+
+    internal static string ClaimName(string volume)
+    {
+        var name = new string(volume.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        return name.Length == 0 ? "data" : name;
     }
 
     private static JsonObject ServiceFor(string name, JsonObject selector, IReadOnlyList<int> ports) =>

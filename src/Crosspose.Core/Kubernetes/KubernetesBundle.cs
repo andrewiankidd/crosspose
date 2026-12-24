@@ -35,6 +35,10 @@ public sealed class KubernetesBundle
     [YamlMember(Alias = "cluster")]
     public List<string> Cluster { get; set; } = new();
 
+    /// <summary>Objects that hold data (infra volume claims): applied with the cluster objects, kept by down like compose volumes.</summary>
+    [YamlMember(Alias = "persistent")]
+    public List<string> Persistent { get; set; } = new();
+
     [YamlMember(Alias = "controllers")]
     public List<KubernetesController> Controllers { get; set; } = new();
 
