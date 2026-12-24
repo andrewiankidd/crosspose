@@ -264,6 +264,12 @@ public sealed class ComposeOrchestrator
             var socket = await PodmanApiSocket.EnsureAsync(_processRunner, cancellationToken).ConfigureAwait(false);
             if (!PodmanApiSocket.ParseProbe(socket.StandardOutput).Up)
                 _logger.LogWarning("event=compose.podman.api_socket_failed exit={Exit}", socket.ExitCode);
+            if (request.Action == ComposeAction.Up || podmanForceRecreate)
+            {
+                var synced = await PodmanAuthFiles.SyncDockerConfigAsync(_logger, cancellationToken).ConfigureAwait(false);
+                if (synced.Count > 0)
+                    _logger.LogInformation("Copied podman sign-ins for {Registries} into Docker's config.json for compose pulls.", string.Join(", ", synced));
+            }
         }
 
         // For podman Up: run a concurrent healthcheck driver so containers with
