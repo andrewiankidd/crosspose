@@ -216,11 +216,22 @@
                             Orientation="Horizontal"
                             Margin="20,8,0,0"
                             VerticalAlignment="Center">
+                    <TextBlock Text="Target"
+                               Margin="0,0,8,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimary}" />
+                    <ComboBox x:Name="RuntimeCombo"
+                              Width="100"
+                              Margin="0,0,24,0"
+                              ItemsSource="{Binding RuntimeChoices}"
+                              SelectedItem="{Binding Runtime, Mode=TwoWay}"
+                              ToolTip="compose: compose files for docker and podman; kubernetes (experimental): a bundle crosspose up installs with helm on minikube, Linux workloads only" />
                     <TextBlock Text="Target OS"
                                Margin="0,0,8,0"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource TextPrimary}" />
                     <ComboBox Width="90"
+                              IsEnabled="{Binding IsComposeRuntime}"
                               ItemsSource="{Binding TargetOsChoices}"
                               SelectedItem="{Binding TargetOs, Mode=TwoWay}"
                               ToolTip="mixed: each workload on its own OS; linux or windows: the chart's target-os variant puts the whole stack on one OS" />

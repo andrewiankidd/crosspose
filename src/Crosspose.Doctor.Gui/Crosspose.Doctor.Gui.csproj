@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\\Crosspose.Core\\Crosspose.Core.csproj" />
     <ProjectReference Include="..\\Crosspose.Doctor.Core\\Crosspose.Doctor.Core.csproj" />
+    <ProjectReference Include="..\\Crosspose.Ui\\Crosspose.Ui.csproj" />
   </ItemGroup>
 
   <ItemGroup>

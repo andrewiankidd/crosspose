@@ -15,18 +15,11 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Checks and most fixes run as the user; port proxy, firewall and service fixes report that they need Administrator.
         if (!AppDataLocator.IsRunningElevated)
-        {
-            MessageBox.Show(
-                "Crosspose Doctor requires Administrator privileges to apply fixes " +
-                "(port proxies, firewall rules, service restarts).\n\n" +
-                "Please relaunch from an elevated terminal.",
-                "Crosspose Doctor — Administrator required",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            Shutdown(1);
-            return;
-        }
+            System.Diagnostics.Trace.TraceWarning("event=doctor.gui.not_elevated Port proxy, firewall and service fixes need Administrator.");
+
+        Crosspose.Ui.GuiSnapshot.Attach(this, e.Args);
 
         foreach (var arg in e.Args)
         {

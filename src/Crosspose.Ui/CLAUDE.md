@@ -13,6 +13,7 @@ Shared WPF component library used by all GUI projects. Contains reusable windows
 - **`PickChartWindow`** — dialog to browse chart sources, select a chart/version, and pull a tgz to the local helm-charts directory.
 - **`ChartSourceListItem`** — view model for chart source entries (Name, Url, IsOci, Username, Password, BearerToken, Filter).
 - **`DoctorCheckPersistence`** — static helper that calls `DoctorCheckRegistrar.EnsureChecks` to persist additional Doctor checks to `crosspose.yml`.
+- `GuiSnapshot` — `--screenshot <png> [--screenshot-delay <s>]` for any GUI: hides the main window off-screen (no focus, no taskbar), renders it with `RenderTargetBitmap` after the delay, exits.
 
 ## Dependencies
 

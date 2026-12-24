@@ -153,6 +153,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     public IReadOnlyList<string> TargetOsChoices { get; } = new[] { "mixed", "linux", "windows" };
 
+    public IReadOnlyList<string> RuntimeChoices { get; } = DekomposeCommandLine.Runtimes;
+
+    private string _runtime = DekomposeCommandLine.ComposeRuntime;
+    /// <summary>compose writes compose files; kubernetes (experimental) writes a bundle crosspose up installs on minikube.</summary>
+    public string Runtime
+    {
+        get => _runtime;
+        set
+        {
+            _runtime = string.IsNullOrWhiteSpace(value) ? DekomposeCommandLine.ComposeRuntime : value;
+            OnPropertyChanged(nameof(Runtime));
+            OnPropertyChanged(nameof(IsComposeRuntime));
+            if (!IsComposeRuntime) TargetOs = DekomposeCommandLine.EffectiveTargetOs(_runtime, TargetOs);
+        }
+    }
+
+    public bool IsComposeRuntime => _runtime == DekomposeCommandLine.ComposeRuntime;
+
     private string _targetOs = "mixed";
     public string TargetOs
     {
@@ -241,6 +259,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public MainWindow(string? initialOutput = null, bool compressOutput = false, bool includeInfra = false, bool remapServicePorts = false)
     {
         InitializeComponent();
+        if (Crosspose.Ui.GuiSnapshot.IsActive) Crosspose.Ui.GuiSnapshot.Hide(this);
+        if (App.InitialTargetOs is { } targetOs) TargetOs = targetOs;
+        if (App.InitialRuntime is { } initialRuntime) Runtime = initialRuntime;
         Title = AppDataLocator.WithPortableSuffix(Title);
         DataContext = this;
 
@@ -295,6 +316,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             Profiles = App.InitialProfiles ?? string.Empty;
             TargetOs = App.InitialTargetOs ?? "mixed";
+            if (App.InitialRuntime is { } runtime) Runtime = runtime;
             var awaitingProfiles = ShowProfilesAvailable(preSuppliedChart) && string.IsNullOrWhiteSpace(Profiles);
 
             // Pre-populate dekompose config from sibling file arg
@@ -929,39 +951,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         var dekomposeProj = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Crosspose.Dekompose.Cli", "Crosspose.Dekompose.Cli.csproj"));
-        var args = $"run --project \"{dekomposeProj}\" --chart \"{chartRef}\" --values \"{valuesPath}\" --output \"{OutputDirectory}\"";
-        if (!string.IsNullOrWhiteSpace(SelectedVersion?.Tag))
-        {
-            args += $" --chart-version \"{SelectedVersion.Tag}\"";
-        }
-        if (!string.IsNullOrWhiteSpace(DekomposeFilePath) && File.Exists(DekomposeFilePath))
-        {
-            args += $" --dekompose-config \"{DekomposeFilePath}\"";
-        }
-        foreach (var extra in App.ExtraValuesPaths)
-        {
-            args += $" --values \"{extra}\"";
-        }
-        if (TargetOs is "linux" or "windows")
-        {
-            args += $" --target-os {TargetOs}";
-        }
-        if (!string.IsNullOrWhiteSpace(Profiles))
-        {
-            args += $" --profile \"{Profiles.Trim()}\"";
-        }
-        if (CompressOutput)
-        {
-            args += " --compress";
-        }
-        if (IncludeInfraEstimates)
-        {
-            args += " --infra";
-        }
-        if (RemapServicePorts)
-        {
-            args += " --remap-ports";
-        }
+        var request = new DekomposeCommandRequest(
+            chartRef,
+            [valuesPath, .. App.ExtraValuesPaths],
+            OutputDirectory,
+            Runtime,
+            SelectedVersion?.Tag,
+            !string.IsNullOrWhiteSpace(DekomposeFilePath) && File.Exists(DekomposeFilePath) ? DekomposeFilePath : null,
+            TargetOs,
+            Profiles,
+            CompressOutput,
+            IncludeInfraEstimates,
+            RemapServicePorts);
+        var args = $"run --project \"{dekomposeProj}\" -- {DekomposeCommandLine.Build(request)}";
+        AppendLog($"[Dekompose] {Runtime} runtime: {DekomposeCommandLine.Build(request)}");
         try
         {
             var result = await _runner.RunAsync("dotnet", args);
@@ -969,7 +972,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (!string.IsNullOrWhiteSpace(result.StandardError)) AppendLog(result.StandardError);
             if (result.ExitCode == 2 && ConfirmEnableWindows(result.StandardOutput))
             {
-                result = await _runner.RunAsync("dotnet", args + " --enable-windows");
+                result = await _runner.RunAsync("dotnet", $"run --project \"{dekomposeProj}\" -- {DekomposeCommandLine.Build(request with { EnableWindows = true })}");
                 if (!string.IsNullOrWhiteSpace(result.StandardOutput)) AppendLog(result.StandardOutput);
                 if (!string.IsNullOrWhiteSpace(result.StandardError)) AppendLog(result.StandardError);
             }
