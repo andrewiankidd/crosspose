@@ -273,6 +273,9 @@ public sealed class ComposeOrchestrator
             var stopped = request.Action == ComposeAction.Up && !string.IsNullOrWhiteSpace(projectName)
                 ? await StoppedPodmanContainersAsync(projectName, cancellationToken).ConfigureAwait(false)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var loop = await PodmanHealthcheckLoop.EnsureAsync(_processRunner, cancellationToken).ConfigureAwait(false);
+            if (!PodmanHealthcheckLoop.ParseState(loop.StandardOutput).Up)
+                _logger.LogWarning("event=compose.podman.healthcheck_loop_failed exit={Exit}", loop.ExitCode);
             var composeTask = runner.ExecAsync(args, env, cancellationToken);
             var dependencies = LoadDependencies(files);
             var restartAfter = LoadRestartAfter(files);
