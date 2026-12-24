@@ -1,4 +1,5 @@
 using Crosspose.Core.Diagnostics;
+using Crosspose.Core.Orchestration;
 using Microsoft.Extensions.Logging;
 
 namespace Crosspose.Doctor.Core.Checks;
@@ -34,6 +35,8 @@ public sealed class WslCheck : ICheckFix
     public async Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)
     {
         // Step 1: Try wsl --shutdown (clean path, works when WSL is slow but not fully frozen)
+        // Bounded: on a frozen WSL the stop gives up and the shutdown below still runs.
+        await WslPodmanStop.StopBeforeShutdownAsync(runner, logger, cancellationToken, TimeSpan.FromSeconds(45));
         logger.LogInformation("Attempting wsl --shutdown...");
         using var shutdownCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         shutdownCts.CancelAfter(TimeSpan.FromSeconds(15));

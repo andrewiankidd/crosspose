@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Crosspose.Core.Diagnostics;
+using Crosspose.Core.Orchestration;
 using Microsoft.Extensions.Logging;
 
 namespace Crosspose.Doctor.Core.Checks;
@@ -51,6 +52,7 @@ public sealed class WslMemoryLimitCheck : ICheckFix
 
         await File.WriteAllLinesAsync(ConfigPath, updatedLines, cancellationToken);
 
+        await WslPodmanStop.StopBeforeShutdownAsync(runner, logger, cancellationToken);
         var shutdownResult = await runner.RunAsync("wsl", "--shutdown", cancellationToken: cancellationToken);
         if (!shutdownResult.IsSuccess)
         {

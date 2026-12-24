@@ -67,6 +67,7 @@ public sealed class PodmanCgroupCheck : ICheckFix
             return FixResult.Failure(error);
         }
 
+        await WslPodmanStop.StopBeforeShutdownAsync(runner, logger, cancellationToken);
         var shutdown = await runner.RunAsync("wsl", "--shutdown", cancellationToken: cancellationToken);
         if (!shutdown.IsSuccess)
         {
