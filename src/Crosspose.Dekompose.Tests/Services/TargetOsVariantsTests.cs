@@ -90,4 +90,17 @@ public class TargetOsVariantsTests : IDisposable
     {
         Assert.Throws<TargetOsException>(() => TargetOsVariants.WriteValuesFiles([WithLinuxVariant()], "macos", _root));
     }
+    [Fact]
+    public void ApplyHostNames_AddsOnlyTheTargetedOsNames()
+    {
+        var rule = new DekomposeRuleSet { HostNames = { ["core-app"] = "core-app.localhost" } };
+        rule.TargetOs["linux"] = new DekomposeTargetOs { HostNames = { ["exago-api"] = "exago.localhost" } };
+        rule.TargetOs["windows"] = new DekomposeTargetOs { HostNames = { ["scale-api"] = "scale.localhost" } };
+
+        TargetOsVariants.ApplyHostNames([rule], "linux");
+
+        Assert.Equal("exago.localhost", rule.HostNames["exago-api"]);
+        Assert.Equal("core-app.localhost", rule.HostNames["core-app"]);
+        Assert.False(rule.HostNames.ContainsKey("scale-api"));
+    }
 }

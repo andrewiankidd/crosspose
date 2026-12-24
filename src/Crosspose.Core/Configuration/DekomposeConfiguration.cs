@@ -227,6 +227,10 @@ public sealed class DekomposeTargetOs
 {
     [YamlMember(Alias = "values")]
     public Dictionary<string, object?> Values { get; set; } = new();
+
+    /// <summary><c>host-names</c> used only when this OS is targeted, for names whose ports suit one OS (Windows holds port 80).</summary>
+    [YamlMember(Alias = "host-names")]
+    public Dictionary<string, string> HostNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class DekomposeUrlOverride

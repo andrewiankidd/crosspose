@@ -35,4 +35,13 @@ public static class TargetOsVariants
 
         return files;
     }
+
+    /// <summary>Merges each rule's target-os host-names for the targeted OS into the rule's own host-names.</summary>
+    public static void ApplyHostNames(IEnumerable<DekomposeRuleSet> ruleSets, string targetOs)
+    {
+        foreach (var rule in ruleSets)
+            if (rule.TargetOs.TryGetValue(targetOs, out var variant))
+                foreach (var (service, hostName) in variant.HostNames)
+                    rule.HostNames[service] = hostName;
+    }
 }
