@@ -4,15 +4,12 @@
 
 Crosspose runs on Windows 10 or 11 (Pro, Enterprise or Education) with hardware virtualization enabled; on a VM, the VM size must support nested virtualization. Windows Server can run the Linux side, but Docker Desktop does not support it, so Windows containers are not available there.
 
-Open Windows PowerShell with **Run as administrator** and run:
+Install two things by hand:
 
-```powershell
-irm https://raw.githubusercontent.com/andrewiankidd/crosspose/main/bootstrap.ps1 | iex
-```
+- [Git for Windows](https://git-scm.com/download/win), to clone the repository.
+- The [.NET SDK](https://dotnet.microsoft.com/download), version 10 or later.
 
-[bootstrap.ps1](../bootstrap.ps1) installs [Git for Windows](https://git-scm.com/download/win) (latest GitHub release) and the [.NET 10 SDK](https://dotnet.microsoft.com/download) (`dotnet-install.ps1`) if they are missing, checking that each download carries a valid publisher signature, clones crosspose into `%USERPROFILE%\crosspose` (set `$env:CROSSPOSE_DIR` first to choose another folder; an existing clone is updated), then runs Doctor with `--fix`. When it asks for a restart, restart and run the same command again.
-
-To do the same by hand: install Git and the .NET 10 SDK, then from an elevated terminal:
+Then, from an elevated terminal:
 
 ```powershell
 git clone https://github.com/andrewiankidd/crosspose
