@@ -170,6 +170,18 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
     public static bool IsOneShotRestartPolicy(string policy) =>
         string.IsNullOrWhiteSpace(policy) || string.Equals(policy.Trim(), "no", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// A container that failed and exited, or one that keeps restarting: a crash loop that dies within milliseconds shows
+    /// "running" most of the time a sample is taken, so a recent start after several restarts counts too.
+    /// </summary>
+    public static bool IsRestartLooping(string? state, int exitCode, int restarts, long? startedAtUnix, long nowUnix)
+    {
+        if (string.Equals(state, "exited", StringComparison.OrdinalIgnoreCase) || string.Equals(state, "stopped", StringComparison.OrdinalIgnoreCase))
+            return exitCode != 0;
+        return string.Equals(state, "running", StringComparison.OrdinalIgnoreCase)
+            && restarts >= 3 && startedAtUnix is { } started && nowUnix - started < 10;
+    }
+
     private sealed record StuckContainer(string Name, string Id, string? Project, int RestartCount);
 
     private static async Task<IReadOnlyList<StuckContainer>> GetStuckContainersAsync(
@@ -196,14 +208,10 @@ public sealed class PodmanContainerAutohealCheck : ICheckFix
                 // Only containers that stopped/exited with a non-zero code
                 // podman ps --format json uses "stopped" when restart policy is exhausted, "exited" while actively restarting
                 var state = item.TryGetProperty("State", out var s) ? s.GetString() : null;
-                if (!string.Equals(state, "exited", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(state, "stopped", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
                 var exitCode = item.TryGetProperty("ExitCode", out var ec) && ec.TryGetInt32(out var ecv) ? ecv : 0;
-                if (exitCode == 0) continue;
-
                 var restartCount = item.TryGetProperty("Restarts", out var rc) && rc.TryGetInt32(out var rcv) ? rcv : 0;
+                long? startedAt = item.TryGetProperty("StartedAt", out var sa) && sa.TryGetInt64(out var sav) ? sav : null;
+                if (!IsRestartLooping(state, exitCode, restartCount, startedAt, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) continue;
 
                 var name = item.TryGetProperty("Names", out var names) && names.ValueKind == JsonValueKind.Array
                     ? names.EnumerateArray().FirstOrDefault().GetString()
