@@ -41,12 +41,15 @@ public sealed class ComposeGenerator
         _isPortAvailable = isPortAvailable ?? CanBindPort;
     }
 
-    // Binding is the only reliable test: it also rejects Windows excluded ranges (Hyper-V/WinNAT) that netsh lists.
+    // Binding also rejects Windows excluded ranges (Hyper-V/WinNAT) that netsh lists. Loopback only: a 0.0.0.0 listener
+    // makes Windows Firewall prompt to allow the app; the active-listener list covers ports others hold on any address.
     private static bool CanBindPort(int port)
     {
+        if (System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port))
+            return false;
         try
         {
-            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, port);
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
             listener.Start();
             listener.Stop();
             return true;
