@@ -283,14 +283,14 @@ public sealed class ComposeOrchestrator
         if (platform == ComposePlatform.Podman && (request.Action == ComposeAction.Up || podmanForceRecreate))
         {
             using var hcCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var dependencies = LoadDependencies(files);
             var stopped = request.Action == ComposeAction.Up && !string.IsNullOrWhiteSpace(projectName)
-                ? await StoppedPodmanContainersAsync(projectName, cancellationToken).ConfigureAwait(false)
+                ? await StoppedPodmanContainersAsync(projectName, dependencies, cancellationToken).ConfigureAwait(false)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var loop = await PodmanHealthcheckLoop.EnsureAsync(_processRunner, cancellationToken).ConfigureAwait(false);
             if (!PodmanHealthcheckLoop.ParseState(loop.StandardOutput).Up)
                 _logger.LogWarning("event=compose.podman.healthcheck_loop_failed exit={Exit}", loop.ExitCode);
             var composeTask = runner.ExecAsync(args, env, cancellationToken);
-            var dependencies = LoadDependencies(files);
             var restartAfter = LoadRestartAfter(files);
             // Recreated rather than restarted: images whose startup rewrites files in place do not start a second time.
             Func<string, Task> recreate = async service =>
@@ -505,7 +505,8 @@ public sealed class ComposeOrchestrator
         }
     }
 
-    private async Task<HashSet<string>> StoppedPodmanContainersAsync(string projectName, CancellationToken cancellationToken)
+    private async Task<HashSet<string>> StoppedPodmanContainersAsync(
+        string projectName, IReadOnlyDictionary<string, IReadOnlyList<ServiceDependency>> dependencies, CancellationToken cancellationToken)
     {
         var result = await new WslRunner(_processRunner).ExecAsync(
             ["-d", Configuration.CrossposeEnvironment.WslDistro, "--", "podman", "ps", "-a", "--format", "json"],
@@ -515,7 +516,7 @@ public sealed class ComposeOrchestrator
             _logger.LogWarning("event=compose.podman.stopped_list_failed project={Project} error={Error}", projectName, result.StandardError.Trim());
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
-        return new HashSet<string>(PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(result.StandardOutput), projectName), StringComparer.OrdinalIgnoreCase);
+        return new HashSet<string>(PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(result.StandardOutput), projectName, dependencies), StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>--podman-run-args is podman-compose's; Docker Compose as podman's provider rejects it and replaces containers itself.</summary>

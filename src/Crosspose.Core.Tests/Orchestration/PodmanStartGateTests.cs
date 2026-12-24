@@ -61,6 +61,38 @@ public class PodmanStartGateTests
     }
 
     [Fact]
+    public void StoppedInProject_LeavesCompletedJobsFinished()
+    {
+        const string ps = """
+            [
+              {"Names":["p-schema-1"],"State":"exited","Status":"Exited (0)","ExitCode":0,"Labels":{"com.docker.compose.project":"p","com.docker.compose.service":"schema","crosspose.job":"true"}},
+              {"Names":["p-seed-1"],"State":"exited","Status":"Exited (0)","ExitCode":0,"Labels":{"com.docker.compose.project":"p","com.docker.compose.service":"seed"}},
+              {"Names":["p-migrate-1"],"State":"exited","Status":"Exited (1)","ExitCode":1,"Labels":{"com.docker.compose.project":"p","com.docker.compose.service":"migrate","crosspose.job":"true"}},
+              {"Names":["p-api-1"],"State":"exited","Status":"Exited (137)","ExitCode":137,"Labels":{"com.docker.compose.project":"p","com.docker.compose.service":"api"}}
+            ]
+            """;
+        const string compose = """
+            services:
+              api:
+                depends_on:
+                  seed:
+                    condition: service_completed_successfully
+            """;
+        var stopped = PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(ps), "p", PodmanStartGate.ParseDependencies([compose]));
+        Assert.Equal(["p-migrate-1", "p-api-1"], stopped.Order(StringComparer.Ordinal).Reverse());
+    }
+
+    [Fact]
+    public void ParsesDockerComposeProviderLabels()
+    {
+        var json = """[{"Names":["p-db-1"],"Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"p","crosspose.job":"true"},"State":"exited","Status":"Exited (0)","ExitCode":0}]""";
+        var c = Assert.Single(PodmanStartGate.ParseContainers(json));
+        Assert.Equal("db", c.Service);
+        Assert.Equal("p", c.Project);
+        Assert.True(c.IsJob);
+    }
+
+    [Fact]
     public void WaitsForJobToComplete() =>
         Assert.False(Can(C("job", "running"), C("db", "running", "Up (healthy)")));
 
