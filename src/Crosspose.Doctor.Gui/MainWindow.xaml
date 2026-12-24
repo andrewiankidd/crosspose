@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="Crosspose Doctor" Height="450" Width="700"
+        Title="Crosspose Doctor" Height="640" Width="1120"
         Background="{DynamicResource WindowBackground}"
         WindowStartupLocation="CenterScreen"
         Loaded="OnLoaded">
@@ -102,8 +102,20 @@
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn Header="Check" Width="150" DisplayMemberBinding="{Binding Name}" />
-                        <GridViewColumn Header="Description" Width="260" DisplayMemberBinding="{Binding Description}" />
-                        <GridViewColumn Header="Result" Width="200" DisplayMemberBinding="{Binding Result}" />
+                        <GridViewColumn Header="Description" Width="300">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Description}" TextWrapping="Wrap" ToolTip="{Binding Description}" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn Header="Result" Width="560">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Result}" TextWrapping="Wrap" ToolTip="{Binding Result}" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
                     </GridView>
                 </ListView.View>
             </ListView>

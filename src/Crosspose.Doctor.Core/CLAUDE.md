@@ -25,6 +25,8 @@ Task<FixResult> FixAsync(ProcessRunner, ILogger, CancellationToken);
 
 DockerCompose, DockerRunning, DockerWindowsMode, HnsNatHealth, OrphanedDockerNetwork, OrphanedPodmanNetwork (AutoFix), StalePortProxyConfig, WSL, WslMemoryLimit, WslNetworkingMode, StalePortProxy, StaleFirewallRule (AutoFix), Sudo, CrossposeWsl, PodmanWsl, PodmanCgroup, PodmanComposeWsl, PodmanDockerComposeProvider, PodmanApiSocket (AutoFix), PodmanHealthcheckLoop (AutoFix; detached in-distro `podman healthcheck run` loop, also started by `crosspose up`), PodmanAuthPersist (AutoFix, also fills ~/.docker/config.json), Helm, AzureCli (RequiresConnectivity), PodmanHealthcheckRunner (AutoFix), PodmanCreatedContainer (AutoFix), PodmanContainerAutoheal (AutoFix), WslToWindowsFirewall (AutoFix), KubernetesToolsWsl and MinikubeCluster (Platforms = Kubernetes: registered only for a Kubernetes bundle or `--platform kubernetes`).
 
+`CrossposeWslCheck` probes the distro with `WslProbe` (Core, 45 s limit; a silent exit -1 or `0x8007274c` means hung, and the message names `wsl --terminate`). Its fix terminates before anything else, but if the distro still does not answer it unregisters and reimports it, which loses the distro's data.
+
 `WslCheck` uses internal cancellation timeouts and a 3-stage fix: `wsl --shutdown` (15s) → `net stop WslService/LxssManager` (15s) → `taskkill wslservice.exe/wsl.exe` (10s) → `wsl --install`.
 
 ## Additional Checks (enabled via config or `--enable-additional`)

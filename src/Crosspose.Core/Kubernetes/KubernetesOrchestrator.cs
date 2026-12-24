@@ -66,7 +66,18 @@ public sealed class KubernetesOrchestrator
     public async Task<IReadOnlyList<KubernetesPodStatus>> PodsAsync(string bundleDirectory, CancellationToken cancellationToken = default)
     {
         var bundle = KubernetesBundle.Load(bundleDirectory);
-        var result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} get pods -o json\n", cancellationToken).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(WslProbe.DefaultTimeout);
+        Crosspose.Core.Diagnostics.ProcessResult result;
+        try
+        {
+            result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} get pods -o json\n", limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("event=kubernetes.pods_timeout timeout={Timeout} The distro did not answer; Doctor's crosspose-wsl-instance check reports a hung distro.", WslProbe.DefaultTimeout);
+            return [];
+        }
         if (!result.IsSuccess)
         {
             _logger.LogWarning("event=kubernetes.pods_failed exit={Exit} error={Error}", result.ExitCode, result.StandardError.Trim());
@@ -87,7 +98,18 @@ public sealed class KubernetesOrchestrator
     public async Task<string> LogsAsync(string bundleDirectory, string pod, int tail = 300, CancellationToken cancellationToken = default)
     {
         var bundle = KubernetesBundle.Load(bundleDirectory);
-        var result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} logs {KubernetesTarget.Quote(pod)} --all-containers --tail={tail} 2>&1\n", cancellationToken).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(WslProbe.DefaultTimeout);
+        Crosspose.Core.Diagnostics.ProcessResult result;
+        try
+        {
+            result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} logs {KubernetesTarget.Quote(pod)} --all-containers --tail={tail} 2>&1\n", limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("event=kubernetes.logs_timeout pod={Pod} timeout={Timeout}", pod, WslProbe.DefaultTimeout);
+            return $"No answer from the distro within {WslProbe.DefaultTimeout.TotalSeconds:0} s. Run Doctor: crosspose-wsl-instance reports a hung distro.";
+        }
         if (!result.IsSuccess) _logger.LogWarning("event=kubernetes.logs_failed pod={Pod} exit={Exit}", pod, result.ExitCode);
         return result.StandardOutput;
     }
