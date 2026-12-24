@@ -192,7 +192,7 @@ public sealed class ComposeOrchestrator
             && request.Action is ComposeAction.Start or ComposeAction.Restart;
 
         var args = new List<string> { "compose" };
-        if (platform == ComposePlatform.Podman && (request.Action == ComposeAction.Up || podmanForceRecreate))
+        if (UsesPodmanReplace(platform, request.Action == ComposeAction.Up || podmanForceRecreate, Configuration.CrossposeEnvironment.WslUsesDockerCompose))
         {
             args.Add("--podman-run-args=--replace");
         }
@@ -501,6 +501,10 @@ public sealed class ComposeOrchestrator
         }
         return new HashSet<string>(PodmanStartGate.StoppedInProject(PodmanStartGate.ParseContainers(result.StandardOutput), projectName), StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>--podman-run-args is podman-compose's; Docker Compose as podman's provider rejects it and replaces containers itself.</summary>
+    public static bool UsesPodmanReplace(ComposePlatform platform, bool upOrRecreate, bool dockerComposeProvider) =>
+        platform == ComposePlatform.Podman && upOrRecreate && !dockerComposeProvider;
 
     private static readonly TimeSpan PodmanDriverIdleTimeout = TimeSpan.FromMinutes(15);
 
