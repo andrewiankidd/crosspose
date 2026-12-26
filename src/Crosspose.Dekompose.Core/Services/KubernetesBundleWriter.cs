@@ -83,7 +83,10 @@ public sealed class KubernetesBundleWriter
         bundle.Cluster.Add(WriteList(clusterDir, "secrets.json", secrets, root));
 
         var claims = new List<JsonObject>();
-        var infra = BuildInfra(inputs.ComposeDirectory, root, bundle, claims);
+        var infraResources = new Dictionary<string, DekomposeKubernetesInfra>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, resources) in inputs.RuleSets.Select(r => r.Kubernetes).Where(k => k is not null).SelectMany(k => k!.Infra))
+            infraResources.TryAdd(name, resources);
+        var infra = BuildInfra(inputs.ComposeDirectory, root, bundle, claims, infraResources);
         if (claims.Count > 0) bundle.Persistent.Add(WriteList(clusterDir, "volumes.json", claims, root));
         bundle.Cluster.Add(WriteList(clusterDir, "infra.json", infra, root));
 
@@ -92,6 +95,7 @@ public sealed class KubernetesBundleWriter
         bundle.Cluster.Add(WriteList(clusterDir, "aliases.json", aliases, root));
 
         bundle.HostNames = BuildHostNames(inputs.RuleSets, servicePorts);
+        bundle.UrlRewrites = BuildUrlRewrites(File.ReadAllText(inputs.RenderedManifestPath), documents, inputs.RuleSets);
         bundle.NodeLabels = BuildNodeLabels(documents);
 
         foreach (var controller in inputs.RuleSets.Select(r => r.Kubernetes).Where(k => k is not null).SelectMany(k => k!.Controllers))
@@ -175,7 +179,7 @@ public sealed class KubernetesBundleWriter
         return result;
     }
 
-    private List<JsonObject> BuildInfra(string composeDirectory, string root, KubernetesBundle bundle, List<JsonObject> claims)
+    private List<JsonObject> BuildInfra(string composeDirectory, string root, KubernetesBundle bundle, List<JsonObject> claims, IReadOnlyDictionary<string, DekomposeKubernetesInfra> resources)
     {
         var result = new List<JsonObject>();
         var deserializer = new DeserializerBuilder().Build();
@@ -222,6 +226,14 @@ public sealed class KubernetesBundleWriter
                     container["args"] = new JsonArray(args.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray());
                 if (Probe(def.GetValueOrDefault("healthcheck")) is { } probe)
                     container["readinessProbe"] = probe;
+                if (resources.TryGetValue(name, out var limits) && (limits.Memory is { Length: > 0 } || limits.Cpu is { Length: > 0 }))
+                {
+                    var limit = new JsonObject();
+                    var request = new JsonObject();
+                    if (limits.Memory is { Length: > 0 } memory) { limit["memory"] = memory; request["memory"] = memory; }
+                    if (limits.Cpu is { Length: > 0 } cpu) limit["cpu"] = cpu;
+                    container["resources"] = new JsonObject { ["limits"] = limit, ["requests"] = request };
+                }
 
                 var podVolumes = new JsonArray();
                 var mounts = new JsonArray();
@@ -310,6 +322,60 @@ public sealed class KubernetesBundleWriter
             aliases.Add(ServiceFor(serviceName, selector, ports));
         }
         return (aliases, servicePorts);
+    }
+
+    /// <summary>
+    /// local-service-match URLs in the render (https://&lt;env&gt;-svc-&lt;name&gt;.&lt;domain&gt;) pointed at the chart's Service &lt;name&gt;, as
+    /// compose's --remap-ports does for env. The chart builds these URLs in templates, so they are replaced in the rendered
+    /// output at install (helm post-renderer), not in values.
+    /// </summary>
+    internal List<KubernetesUrlRewrite> BuildUrlRewrites(string manifest, IReadOnlyList<Dictionary<string, object?>> documents, IReadOnlyList<DekomposeRuleSet> ruleSets)
+    {
+        var servicePorts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var service in documents.Where(d => Kind(d) == "Service"))
+        {
+            var spec = GetMap(service, "spec");
+            var port = spec is null ? null : Sequence(spec, "ports").OfType<Dictionary<string, object?>>().Select(p => GetInt(p, "port")).FirstOrDefault(p => p.HasValue);
+            if (port is { } value) servicePorts.TryAdd(Name(service), value);
+        }
+        // An Istio VirtualService names the Service behind each external host: its first route's destination.
+        var virtualHosts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var vs in documents.Where(d => Kind(d) == "VirtualService"))
+        {
+            var spec = GetMap(vs, "spec");
+            if (spec is null) continue;
+            var destination = Sequence(spec, "http").OfType<Dictionary<string, object?>>()
+                .SelectMany(h => Sequence(h, "route").OfType<Dictionary<string, object?>>())
+                .Select(r => GetMap(r, "destination")).FirstOrDefault(d => d is not null);
+            var target = destination is null ? null : GetString(destination, "host")?.Split('.')[0];
+            if (string.IsNullOrWhiteSpace(target)) continue;
+            var port = destination is not null && GetMap(destination, "port") is { } portMap ? GetInt(portMap, "number") : null;
+            if (port is null && servicePorts.TryGetValue(target, out var servicePort)) port = servicePort;
+            if (port is null) continue;
+            foreach (var host in Sequence(spec, "hosts").Select(h => h?.ToString()).Where(h => !string.IsNullOrWhiteSpace(h)))
+                virtualHosts.TryAdd(host!, $"http://{target.ToLowerInvariant()}:{port}");
+        }
+        var result = new List<KubernetesUrlRewrite>();
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pattern in ruleSets.SelectMany(r => r.LocalServiceMatch).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (ComposeGenerator.BuildServiceGlobRegex(pattern) is not { } regex) continue;
+            foreach (System.Text.RegularExpressions.Match match in regex.Matches(manifest))
+            {
+                var path = match.Groups["path"];
+                var from = path.Success ? match.Value[..(path.Index - match.Index)] : match.Value;
+                if (result.Any(r => r.From.Equals(from, StringComparison.Ordinal))) continue;
+                var service = match.Groups["svc"].Value;
+                var host = from[(from.IndexOf("://", StringComparison.Ordinal) + 3)..];
+                if (virtualHosts.TryGetValue(host, out var routed))
+                    result.Add(new KubernetesUrlRewrite { From = from, To = routed });
+                else if (servicePorts.TryGetValue(service, out var port))
+                    result.Add(new KubernetesUrlRewrite { From = from, To = $"http://{service.ToLowerInvariant()}:{port}" });
+                else if (missing.Add(from))
+                    _logger.LogWarning("event=dekompose.kubernetes.url_rewrite_no_service url={Url} service={Service} The chart has no Service by that name in this profile; the URL is left as rendered.", from, service);
+            }
+        }
+        return result.OrderByDescending(r => r.From.Length).ToList();
     }
 
     private static readonly HashSet<string> NodeOwnLabels = new(StringComparer.Ordinal)

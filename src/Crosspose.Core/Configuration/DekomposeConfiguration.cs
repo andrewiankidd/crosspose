@@ -244,6 +244,21 @@ public sealed class DekomposeKubernetes
     /// <summary>Helm values applied after all others when the chart is installed on the local cluster (for example one replica per workload).</summary>
     [YamlMember(Alias = "values")]
     public Dictionary<string, object?> Values { get; set; } = new();
+
+    /// <summary>Resources for infra services on the local cluster, by infra name; compose output is unchanged.</summary>
+    [YamlMember(Alias = "infra")]
+    public Dictionary<string, DekomposeKubernetesInfra> Infra { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class DekomposeKubernetesInfra
+{
+    /// <summary>Memory limit and request, as Kubernetes quantities (3Gi). Without one, a pod such as SQL Server sizes itself to the whole node.</summary>
+    [YamlMember(Alias = "memory")]
+    public string? Memory { get; set; }
+
+    /// <summary>CPU limit (2, 500m); the request is left to the cluster.</summary>
+    [YamlMember(Alias = "cpu")]
+    public string? Cpu { get; set; }
 }
 
 public sealed class DekomposeKubernetesController
