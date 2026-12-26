@@ -36,6 +36,7 @@ public sealed class KubernetesOrchestrator
         var steps = new (string Name, Func<Task<KubernetesStepResult>> Run)[]
         {
             ("cluster", () => EnsureClusterAsync(cancellationToken)),
+            ("node-limits", () => Step("node-limits", KubernetesTarget.NodeLimitsScript, cancellationToken)),
             ("registry", () => Step("registry", RegistryScript(bundle.Namespace), cancellationToken)),
             ("controllers", () => Step("controllers", ControllersScript(bundle), cancellationToken)),
             ("kinds", () => Step("kinds", KindsScript(bundle), cancellationToken)),

@@ -73,6 +73,20 @@ public static class KubernetesTarget
         kubectl config use-context {{Profile}} >/dev/null
         """;
 
+    // Podman caps the node at 2048 pids and the node's systemd gives each container 15% of that (307): too few for mono or sqlservr.
+    public const string NodeLimitsScript = $$$"""
+        set -e
+        export PATH="/usr/local/bin:$PATH"
+        if [ "$(podman inspect {{{Profile}}} --format '{{.HostConfig.PidsLimit}}')" != "-1" ]; then
+          podman update --pids-limit=-1 {{{Profile}}} >/dev/null
+          echo "Lifted the pids limit of the minikube node {{{Profile}}}"
+        fi
+        if ! podman exec {{{Profile}}} test -f /etc/systemd/system.conf.d/crosspose-tasks.conf; then
+          podman exec {{{Profile}}} sh -c 'mkdir -p /etc/systemd/system.conf.d && printf "[Manager]\nDefaultTasksMax=infinity\n" > /etc/systemd/system.conf.d/crosspose-tasks.conf && systemctl daemon-reexec'
+          echo "Set DefaultTasksMax=infinity in the minikube node {{{Profile}}}"
+        fi
+        """;
+
     public static bool IsRunning(string statusOutput) =>
         statusOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() == "Running";
 
