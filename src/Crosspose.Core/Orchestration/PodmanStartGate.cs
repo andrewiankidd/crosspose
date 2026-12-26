@@ -94,6 +94,10 @@ internal static class PodmanStartGate
         restartAfter.Any(kv => !restarted.Contains(kv.Key) && kv.Value.Any(t =>
             containers.Any(c => c.Service.Equals(t, StringComparison.OrdinalIgnoreCase) && c.State is not ("exited" or "stopped"))));
 
+    /// <summary>docker-compose --force-recreate creates the replacement as "&lt;12 hex&gt;_&lt;name&gt;" and starts it itself once the old one is gone.</summary>
+    public static bool IsRecreateTemporary(string name) =>
+        name.Length > 13 && name[12] == '_' && name.Take(12).All(Uri.IsHexDigit);
+
     public static IReadOnlyList<PodmanContainerInfo> ParseContainers(string psJson)
     {
         var list = new List<PodmanContainerInfo>();

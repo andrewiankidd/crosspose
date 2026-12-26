@@ -585,6 +585,7 @@ public sealed class ComposeOrchestrator
                                  || (c.State is "exited" or "stopped" && stoppedToStart.Contains(c.Name))))
                     {
                         anyCreated = true;
+                        if (PodmanStartGate.IsRecreateTemporary(created.Name)) continue;
                         if (!PodmanStartGate.CanStart(created.Service, dependencies, containers)) continue;
 
                         stoppedToStart.Remove(created.Name);
