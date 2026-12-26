@@ -779,6 +779,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             {
                 foreach (var row in rows)
                 {
+                    // A Kubernetes bundle's status comes from its pods (RefreshKubernetesPodsAsync), not from compose containers.
+                    if (row.Runtime == "kubernetes") continue;
                     // Use the directory name as the project name — this matches how
                     // ComposeProjectLoader derives it, ensuring consistency with compose up.
                     var dirProjectName = Path.GetFileName(row.FullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
