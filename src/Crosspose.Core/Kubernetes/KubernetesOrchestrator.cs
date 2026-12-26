@@ -117,13 +117,19 @@ public sealed class KubernetesOrchestrator
     public async Task<KubernetesStepResult> DownAsync(string bundleDirectory, CancellationToken cancellationToken = default)
     {
         var bundle = KubernetesBundle.Load(bundleDirectory);
+        var cluster = await EnsureClusterAsync(cancellationToken).ConfigureAwait(false);
+        if (!cluster.Succeeded)
+        {
+            _logger.LogError("event=kubernetes.down.cluster_unavailable profile={Profile} Nothing was removed.", KubernetesTarget.Profile);
+            return cluster;
+        }
         var root = Path.Combine(bundleDirectory, KubernetesBundle.Folder);
         var ns = KubernetesTarget.Quote(bundle.Namespace);
         var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
         script.AppendLine(StopForwards(bundle));
         script.AppendLine($"helm uninstall {KubernetesTarget.Quote(bundle.Release)} -n {ns} --wait --timeout 5m || true");
         foreach (var file in bundle.Cluster)
-            script.AppendLine($"kubectl delete -n {ns} --ignore-not-found -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))} || true");
+            script.AppendLine($"kubectl delete -n {ns} --ignore-not-found --cascade=foreground --wait -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))} || true");
         return await Step("down", script.ToString(), cancellationToken).ConfigureAwait(false);
     }
 
