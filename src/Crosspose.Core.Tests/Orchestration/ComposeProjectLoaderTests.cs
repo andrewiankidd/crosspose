@@ -126,4 +126,16 @@ public class ComposeProjectLoaderTests : IDisposable
 
         Assert.Single(layout.WindowsFiles);
     }
+
+    [Fact]
+    public void Load_WorkloadFilter_KeepsInfraFilesForALinuxWorkload()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "docker-compose.app.linux.yml"), "");
+        File.WriteAllText(Path.Combine(_tempDir, "docker-compose.core.linux.yml"), "");
+        File.WriteAllText(Path.Combine(_tempDir, "docker-compose.mssql.infra.yml"), "");
+
+        using var layout = ComposeProjectLoader.Load(_tempDir, workloadFilter: "app");
+
+        Assert.Equal(new[] { "app", "mssql" }, layout.LinuxFiles.Select(f => f.Workload).OrderBy(w => w));
+    }
 }

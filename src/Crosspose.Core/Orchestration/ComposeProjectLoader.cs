@@ -84,11 +84,14 @@ public static class ComposeProjectLoader
         if (!string.IsNullOrWhiteSpace(workloadFilter))
         {
             windows = windows.Where(f => f.Workload.Equals(workloadFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+            var infra = linux.Where(f => f.Os.Equals("infra", StringComparison.OrdinalIgnoreCase)).ToList();
             linux = linux.Where(f => f.Workload.Equals(workloadFilter, StringComparison.OrdinalIgnoreCase)).ToList();
             if (windows.Count == 0 && linux.Count == 0)
             {
                 throw new InvalidOperationException($"No compose files found for workload '{workloadFilter}' in {resolvedPath}.");
             }
+            // A workload's services depend on infra services, so compose needs the infra files to accept the project.
+            if (linux.Count > 0) linux.AddRange(infra.Where(f => !linux.Contains(f)));
         }
 
         var projectName = SanitizeComposeProjectName(

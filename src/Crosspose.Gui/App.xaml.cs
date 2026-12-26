@@ -15,6 +15,11 @@ public partial class App : Application
     /// <summary>--project &lt;name&gt;: the project to select in the Projects view.</summary>
     public static string? InitialProject { get; private set; }
 
+    /// <summary>--container &lt;name&gt; [--tab &lt;header&gt;]: opens that container's details on the tab; with --screenshot, that window is captured.</summary>
+    public static string? InitialContainer { get; private set; }
+
+    public static string? InitialTab { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -28,6 +33,8 @@ public partial class App : Application
         {
             if (e.Args[i].Equals("--view", StringComparison.OrdinalIgnoreCase)) InitialView = e.Args[i + 1];
             if (e.Args[i].Equals("--project", StringComparison.OrdinalIgnoreCase)) InitialProject = e.Args[i + 1];
+            if (e.Args[i].Equals("--container", StringComparison.OrdinalIgnoreCase)) InitialContainer = e.Args[i + 1];
+            if (e.Args[i].Equals("--tab", StringComparison.OrdinalIgnoreCase)) InitialTab = e.Args[i + 1];
         }
 
         var cfg = CrossposeConfigurationStore.Load();

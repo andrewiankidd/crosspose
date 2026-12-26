@@ -45,6 +45,15 @@ public partial class ContainerDetailsWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e) => await RefreshLogsAsync();
 
+    /// <summary>Selects the tab with this header; false when there is none.</summary>
+    public bool SelectTab(string header)
+    {
+        var tab = DetailTabControl.Items.OfType<TabItem>().FirstOrDefault(t => string.Equals(t.Header?.ToString(), header, StringComparison.OrdinalIgnoreCase));
+        if (tab is null) return false;
+        DetailTabControl.SelectedItem = tab;
+        return true;
+    }
+
     // ── Tab routing ────────────────────────────────────────────────────────────
 
     private async void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)

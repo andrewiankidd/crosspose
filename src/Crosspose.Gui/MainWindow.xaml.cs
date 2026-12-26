@@ -573,6 +573,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             OnPropertyChanged(nameof(LogOutput));
             UpdateContainerButtons();
+            OpenInitialContainer();
             UpdateSidebarCounts();
         });
 
@@ -1954,6 +1955,29 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         await RefreshCurrentViewAsync(true);
+    }
+
+    private bool _initialContainerHandled;
+
+    private void OpenInitialContainer()
+    {
+        if (_initialContainerHandled || App.InitialContainer is not { } name) return;
+        _initialContainerHandled = true;
+        var row = AllContainers.FirstOrDefault(r => string.Equals(r.Id, name, StringComparison.OrdinalIgnoreCase));
+        if (row is null)
+        {
+            _logger.LogWarning("event=gui.container_unknown container={Container}", name);
+            return;
+        }
+        var details = new ContainerDetailsWindow(row, _loggerFactory, _logStore, _combinedRunner, _composeOrchestrator) { Owner = this };
+        if (GuiSnapshot.IsActive)
+        {
+            GuiSnapshot.Hide(details);
+            GuiSnapshot.Target = details;
+        }
+        details.Show();
+        if (App.InitialTab is { } tab && !details.SelectTab(tab))
+            _logger.LogWarning("event=gui.tab_unknown tab={Tab}", tab);
     }
 
     private void OnContainersDetails(object sender, RoutedEventArgs e)

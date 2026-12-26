@@ -120,11 +120,11 @@ public sealed class DevController
         var platform = entry.IsWindows ? ComposePlatform.Docker : ComposePlatform.Podman;
         ComposeExecutionRequest request = action switch
         {
-            "restart" => new(_root, ComposeAction.Restart, entry.Workload, Detached: true, ProjectName: _projectName,
+            "restart" => new(_root, ComposeAction.Restart, null, Detached: true, ProjectName: _projectName,
                 AdditionalArguments: new[] { entry.Service }, Platform: platform),
-            "rebuild" => new(_root, ComposeAction.Up, entry.Workload, Detached: true, ProjectName: _projectName,
+            "rebuild" => new(_root, ComposeAction.Up, null, Detached: true, ProjectName: _projectName,
                 AdditionalArguments: new[] { "--no-deps", "--build", "--force-recreate", entry.Service }, Platform: platform),
-            _ => new(_root, ComposeAction.Up, entry.Workload, Detached: true, ProjectName: _projectName,
+            _ => new(_root, ComposeAction.Up, null, Detached: true, ProjectName: _projectName,
                 AdditionalArguments: new[] { "--no-deps", "--force-recreate", entry.Service }, Platform: platform)
         };
 
@@ -168,7 +168,7 @@ public sealed class DevController
             args.Add(QuoteArgument(command.Run));
             var platform = entry.IsWindows ? ComposePlatform.Docker : ComposePlatform.Podman;
             var composeResult = await _orchestrator.ExecuteAsync(
-                new ComposeExecutionRequest(_root, ComposeAction.Exec, entry.Workload, ProjectName: _projectName, AdditionalArguments: args, Platform: platform),
+                new ComposeExecutionRequest(_root, ComposeAction.Exec, null, ProjectName: _projectName, AdditionalArguments: args, Platform: platform),
                 cancellationToken).ConfigureAwait(false);
             var platformResult = platform == ComposePlatform.Docker ? composeResult.DockerResult : composeResult.PodmanResult;
             if (platformResult is null) return Fail(entry.Service, "command_failed", $"Command '{label}' did not run.");
@@ -196,6 +196,10 @@ public sealed class DevController
     private static string Describe(DevServiceEntry entry, string variable) =>
         entry.Mounts.FirstOrDefault(m => m.Variable == variable)?.Target is { } target ? $"mount {target}" : "the build context";
 
-    private static string LastLine(string? text) =>
-        (text ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? string.Empty;
+    // podman compose ends with its own "Error: executing <provider> ..." line; the cause is the provider's line before it.
+    internal static string LastLine(string? text)
+    {
+        var lines = (text ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return lines.LastOrDefault(l => !l.StartsWith("Error: executing ", StringComparison.Ordinal)) ?? lines.LastOrDefault() ?? string.Empty;
+    }
 }
