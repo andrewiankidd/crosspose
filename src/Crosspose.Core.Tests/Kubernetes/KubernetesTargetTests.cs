@@ -107,4 +107,22 @@ public class KubernetesTargetTests
         Assert.Contains("--format '{{.HostConfig.PidsLimit}}'", script);
         Assert.Contains("DefaultTasksMax=infinity", script);
     }
+
+    [Theory]
+    [InlineData("{\"apiVersion\":\"v1\",\"kind\":\"List\",\"items\":[]}", true)]
+    [InlineData("{\"apiVersion\":\"v1\",\"kind\":\"List\",\"items\":[{\"kind\":\"Service\"}]}", false)]
+    [InlineData("not json", false)]
+    public void IsEmptyList_SkipsOnlyListsWithoutItems(string content, bool expected)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, content);
+            Assert.Equal(expected, KubernetesOrchestrator.IsEmptyList(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

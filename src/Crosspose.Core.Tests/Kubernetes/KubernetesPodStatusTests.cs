@@ -39,4 +39,29 @@ public class KubernetesPodStatusTests
     [InlineData("{}")]
     [InlineData("{\"items\":[]}")]
     public void Parse_EmptyWhenThereAreNoPods(string json) => Assert.Empty(KubernetesPodStatus.Parse(json));
+
+    [Fact]
+    public void Parse_KeepsOnlyPodsMatchingTheReleaseSelectors()
+    {
+        const string workloads = """
+            {"items":[
+              {"kind":"Deployment","spec":{"selector":{"matchLabels":{"app":"hello"}}}},
+              {"kind":"Service","spec":{"selector":{"app":"hello"}}},
+              {"kind":"Job","spec":{"selector":{"matchLabels":{"batch.kubernetes.io/controller-uid":"u1"}}}}
+            ]}
+            """;
+        const string pods = """
+            {"items":[
+              {"metadata":{"name":"hello-1","labels":{"app":"hello","pod-template-hash":"x"}},"status":{"phase":"Running"}},
+              {"metadata":{"name":"seed-1","labels":{"batch.kubernetes.io/controller-uid":"u1"}},"status":{"phase":"Succeeded"}},
+              {"metadata":{"name":"other-1","labels":{"app":"other"}},"status":{"phase":"Running"}},
+              {"metadata":{"name":"bare-1"},"status":{"phase":"Running"}}
+            ]}
+            """;
+        var selectors = KubernetesPodStatus.ParseSelectors(workloads);
+        Assert.Equal(2, selectors.Count);
+        Assert.Equal(["hello-1", "seed-1"], KubernetesPodStatus.Parse(pods, selectors).Select(p => p.Name).OrderBy(n => n));
+        Assert.Empty(KubernetesPodStatus.Parse(pods, []));
+        Assert.Equal(4, KubernetesPodStatus.Parse(pods, null).Count);
+    }
 }

@@ -72,7 +72,7 @@ public sealed class KubernetesOrchestrator
         Crosspose.Core.Diagnostics.ProcessResult result;
         try
         {
-            result = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {KubernetesTarget.Quote(bundle.Namespace)} get pods -o json\n", limit.Token).ConfigureAwait(false);
+            result = await KubernetesTarget.RunAsync(_runner, PodsScript(bundle, Path.Combine(bundleDirectory, KubernetesBundle.Folder)), limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -86,13 +86,38 @@ public sealed class KubernetesOrchestrator
         }
         try
         {
-            return KubernetesPodStatus.Parse(result.StandardOutput);
+            var parts = result.StandardOutput.Split(PodsMarker, 2);
+            if (parts.Length < 2) return KubernetesPodStatus.Parse(parts[0]);
+            return KubernetesPodStatus.Parse(parts[1], KubernetesPodStatus.ParseSelectors(parts[0]));
         }
         catch (System.Text.Json.JsonException ex)
         {
             _logger.LogWarning(ex, "event=kubernetes.pods_unreadable");
             return [];
         }
+    }
+
+    internal const string PodsMarker = "@@crosspose-pods@@";
+
+    /// <summary>The release's and the bundle's own workloads (for their selectors), then the namespace's pods: the namespace is shared with other bundles.</summary>
+    internal static string PodsScript(KubernetesBundle bundle, string root)
+    {
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        var rel = KubernetesTarget.Quote(bundle.Release);
+        var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
+        script.Append($"W=$({{ helm get manifest {rel} -n {ns} 2>/dev/null; echo '---'; helm get hooks {rel} -n {ns} 2>/dev/null");
+        foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
+        {
+            var run = Interpolated(root, file);
+            var path = File.Exists(run) ? run : Path.Combine(root, file);
+            script.Append($"; echo '---'; cat {KubernetesTarget.Quote(WslRunner.ToWslPath(path))}");
+        }
+        script.AppendLine($"; }} | kubectl get -n {ns} --ignore-not-found -o json -f - 2>/dev/null)");
+        script.AppendLine("[ -n \"$W\" ] || W='{\"items\":[]}'");
+        script.AppendLine("printf '%s\\n' \"$W\"");
+        script.AppendLine($"echo '{PodsMarker}'");
+        script.AppendLine($"kubectl -n {ns} get pods -o json");
+        return script.ToString();
     }
 
     /// <summary>The last lines a pod logged (all its containers).</summary>
@@ -231,9 +256,27 @@ public sealed class KubernetesOrchestrator
         foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
         {
             WriteInterpolated(root, file);
+            if (IsEmptyList(Interpolated(root, file))) continue;
             script.AppendLine($"kubectl apply -n {KubernetesTarget.Quote(bundle.Namespace)} -f {KubernetesTarget.Quote(WslRunner.ToWslPath(Interpolated(root, file)))}");
         }
         return script.ToString();
+    }
+
+    /// <summary>kubectl apply refuses a List without items, which a bundle without secrets, infra or aliases has.</summary>
+    internal static bool IsEmptyList(string path)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("items", out var items)
+                && items.ValueKind == System.Text.Json.JsonValueKind.Array
+                && items.GetArrayLength() == 0;
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private string HelmScript(KubernetesBundle bundle, string root)
