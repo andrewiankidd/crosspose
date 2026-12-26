@@ -23,20 +23,32 @@ public partial class MainWindow
 
     private async Task ExecuteKubernetesActionAsync(DeploymentRow row, ComposeAction action)
     {
-        if (action is not (ComposeAction.Up or ComposeAction.Down))
+        if (action is not (ComposeAction.Up or ComposeAction.Down or ComposeAction.Start or ComposeAction.Stop or ComposeAction.Restart))
         {
-            MessageBox.Show(this, $"'{action.ToCommand()}' is not available for a Kubernetes project yet; use Up or Down.", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, $"'{action.ToCommand()}' is not available for a Kubernetes project.", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        row.PlatformStatus = action == ComposeAction.Up ? "Installing..." : "Uninstalling...";
+        row.PlatformStatus = action switch
+        {
+            ComposeAction.Up => "Installing...",
+            ComposeAction.Down => "Uninstalling...",
+            ComposeAction.Stop => "Stopping...",
+            ComposeAction.Start => "Starting...",
+            _ => "Restarting..."
+        };
         _logStore.Write($"[kubernetes {action.ToCommand()}] {row.FullPath}");
         KubernetesStepResult result;
         try
         {
-            result = action == ComposeAction.Up
-                ? await _kubernetes!.UpAsync(row.FullPath)
-                : await _kubernetes!.DownAsync(row.FullPath);
+            result = action switch
+            {
+                ComposeAction.Up => await _kubernetes!.UpAsync(row.FullPath),
+                ComposeAction.Down => await _kubernetes!.DownAsync(row.FullPath),
+                ComposeAction.Stop => await _kubernetes!.StopAsync(row.FullPath),
+                ComposeAction.Start => await _kubernetes!.StartAsync(row.FullPath),
+                _ => await _kubernetes!.RestartAsync(row.FullPath)
+            };
         }
         catch (Exception ex)
         {

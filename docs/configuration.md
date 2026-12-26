@@ -137,6 +137,8 @@ Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, 
 
 Every `up` lifts the minikube node's pid limits: podman caps the node at 2048 and the node's systemd gives each container 15% of that (307 threads), which mono and SQL Server outgrow, so a container fails with "Cannot fork".
 
+`crosspose stop --dir <output>` scales the project's Deployments, StatefulSets and Argo Rollouts to 0, keeping each count in the annotation `crosspose.io/replicas`, and waits up to 5 minutes for their pods to go, so a volume such as SQL Server's is free before the next start; with the cluster stopped there is nothing to do. `crosspose start --dir <output>` starts the cluster if needed, scales them back to the kept counts and restarts the host-name forwards. `crosspose restart --dir <output>` replaces their pods (`kubectl rollout restart`, `spec.restartAt` for Rollouts). Other releases in the cluster are not touched.
+
 `crosspose down --dir <output>` starts the cluster if it is stopped, then uninstalls the release and deletes the cluster objects; the cluster keeps running. The release goes in namespace `default`, which in-cluster URLs such as `service.default.svc.cluster.local` name. Doctor registers `kubernetes-tools-wsl` (installs minikube, kubectl and helm in the distro from their release URLs, checksums verified) and `minikube-cluster` (starts the profile) when a deployed or newest dekompose output is a Kubernetes bundle, or with `--platform kubernetes`.
 
 ### `doctor.additional-checks`

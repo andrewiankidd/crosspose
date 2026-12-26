@@ -150,21 +150,127 @@ public sealed class KubernetesOrchestrator
     internal static string PodsScript(KubernetesBundle bundle, string root)
     {
         var ns = KubernetesTarget.Quote(bundle.Namespace);
-        var rel = KubernetesTarget.Quote(bundle.Release);
         var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
-        script.Append($"W=$({{ helm get manifest {rel} -n {ns} 2>/dev/null; echo; echo '---'; helm get hooks {rel} -n {ns} 2>/dev/null");
-        foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
-        {
-            var run = Interpolated(root, file);
-            var path = File.Exists(run) ? run : Path.Combine(root, file);
-            script.Append($"; echo; echo '---'; cat {KubernetesTarget.Quote(WslRunner.ToWslPath(path))}");
-        }
-        script.AppendLine($"; }} | kubectl get -n {ns} --ignore-not-found -o json -f - 2>/dev/null)");
+        script.AppendLine($"W=$({ManifestSources(bundle, root)} | kubectl get -n {ns} --ignore-not-found -o json -f - 2>/dev/null)");
         script.AppendLine("[ -n \"$W\" ] || W='{\"items\":[]}'");
         script.AppendLine("printf '%s\\n' \"$W\"");
         script.AppendLine($"echo '{PodsMarker}'");
         script.AppendLine($"kubectl -n {ns} get pods -o json");
         return script.ToString();
+    }
+
+    /// <summary>The release's manifest and hooks and the bundle's cluster files, as one YAML stream.</summary>
+    private static string ManifestSources(KubernetesBundle bundle, string root)
+    {
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        var rel = KubernetesTarget.Quote(bundle.Release);
+        var sources = new StringBuilder($"{{ helm get manifest {rel} -n {ns} 2>/dev/null; echo; echo '---'; helm get hooks {rel} -n {ns} 2>/dev/null");
+        foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
+        {
+            var run = Interpolated(root, file);
+            var path = File.Exists(run) ? run : Path.Combine(root, file);
+            sources.Append($"; echo; echo '---'; cat {KubernetesTarget.Quote(WslRunner.ToWslPath(path))}");
+        }
+        return sources.Append("; }").ToString();
+    }
+
+    internal const string ReplicasAnnotation = "crosspose.io/replicas";
+
+    /// <summary>
+    /// Stop scales the project's Deployments, StatefulSets and Rollouts to 0 (their counts kept in an annotation) and waits
+    /// for their pods to go, so a volume is free before the next start. Start scales them back; Restart replaces their pods.
+    /// </summary>
+    internal static string WorkloadActionScript(KubernetesBundle bundle, string root, ComposeAction action)
+    {
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\nF=0\nN=0\n");
+        script.AppendLine($"WL=$({ManifestSources(bundle, root)} | kubectl get -n {ns} --ignore-not-found -o name -f - 2>/dev/null | grep -E '^(deployment\\.apps|statefulset\\.apps|rollout\\.argoproj\\.io)/' | sort -u)");
+        script.AppendLine("[ -n \"$WL\" ] || { echo 'No workloads of this project are in the cluster.'; exit 0; }");
+        switch (action)
+        {
+            case ComposeAction.Stop:
+                script.AppendLine($$$"""
+                    for o in $WL; do
+                      r=$(kubectl -n {{{ns}}} get $o -o jsonpath='{.spec.replicas}'); r=${r:-1}
+                      [ "$r" = 0 ] && continue
+                      kubectl -n {{{ns}}} annotate $o {{{ReplicasAnnotation}}}=$r --overwrite >/dev/null && kubectl -n {{{ns}}} scale $o --replicas=0 >/dev/null && echo "Stopped $o (was $r)" && N=$((N+1)) || { F=$((F+1)); echo "event=kubernetes.stop.failed workload=$o" >&2; }
+                    done
+                    [ "$N" -gt 0 ] || echo 'Every workload was already stopped.'
+                    END=$(( $(date +%s) + 300 ))
+                    for o in $WL; do
+                      SEL=$(kubectl -n {{{ns}}} get $o -o go-template='{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}'); SEL=${SEL%,}
+                      [ -n "$SEL" ] || continue
+                      while [ -n "$(kubectl -n {{{ns}}} get pods -l "$SEL" -o name 2>/dev/null)" ]; do
+                        [ $(date +%s) -lt $END ] || { F=$((F+1)); echo "event=kubernetes.stop.timeout workload=$o Pods still running after 5 minutes" >&2; break; }
+                        sleep 3
+                      done
+                    done
+                    """);
+                break;
+            case ComposeAction.Start:
+                script.AppendLine($$$"""
+                    for o in $WL; do
+                      r=$(kubectl -n {{{ns}}} get $o -o jsonpath='{.spec.replicas}')
+                      [ "$r" = 0 ] || continue
+                      want=$(kubectl -n {{{ns}}} get $o -o go-template='{{index .metadata.annotations "{{{ReplicasAnnotation}}}"}}' 2>/dev/null)
+                      case "$want" in ''|*[!0-9]*) want=1;; esac
+                      kubectl -n {{{ns}}} scale $o --replicas=$want >/dev/null && kubectl -n {{{ns}}} annotate $o {{{ReplicasAnnotation}}}- >/dev/null && echo "Started $o ($want)" && N=$((N+1)) || { F=$((F+1)); echo "event=kubernetes.start.failed workload=$o" >&2; }
+                    done
+                    [ "$N" -gt 0 ] || echo 'Every workload was already running.'
+                    """);
+                break;
+            case ComposeAction.Restart:
+                script.AppendLine($$$"""
+                    for o in $WL; do
+                      case $o in
+                        rollout.argoproj.io/*) kubectl -n {{{ns}}} patch $o --type merge -p "{\"spec\":{\"restartAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}" >/dev/null ;;
+                        *) kubectl -n {{{ns}}} rollout restart $o >/dev/null ;;
+                      esac && echo "Restarted $o" || { F=$((F+1)); echo "event=kubernetes.restart.failed workload=$o" >&2; }
+                    done
+                    """);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(action), action, $"'{action.ToCommand()}' is not a workload action.");
+        }
+        script.AppendLine("[ \"$F\" = 0 ]");
+        return script.ToString();
+    }
+
+    public Task<KubernetesStepResult> StopAsync(string bundleDirectory, CancellationToken cancellationToken = default) =>
+        WorkloadActionAsync(bundleDirectory, ComposeAction.Stop, cancellationToken);
+
+    public Task<KubernetesStepResult> StartAsync(string bundleDirectory, CancellationToken cancellationToken = default) =>
+        WorkloadActionAsync(bundleDirectory, ComposeAction.Start, cancellationToken);
+
+    public Task<KubernetesStepResult> RestartAsync(string bundleDirectory, CancellationToken cancellationToken = default) =>
+        WorkloadActionAsync(bundleDirectory, ComposeAction.Restart, cancellationToken);
+
+    private async Task<KubernetesStepResult> WorkloadActionAsync(string bundleDirectory, ComposeAction action, CancellationToken cancellationToken)
+    {
+        var bundle = KubernetesBundle.Load(bundleDirectory);
+        var root = Path.Combine(bundleDirectory, KubernetesBundle.Folder);
+        if (action == ComposeAction.Stop)
+        {
+            var status = await KubernetesTarget.RunAsync(_runner, KubernetesTarget.StatusScript, cancellationToken).ConfigureAwait(false);
+            if (!KubernetesTarget.IsRunning(status.StandardOutput))
+            {
+                _logger.LogInformation("event=kubernetes.stop.cluster_not_running profile={Profile} Nothing is running to stop.", KubernetesTarget.Profile);
+                return new KubernetesStepResult(true, $"minikube {KubernetesTarget.Profile} is not running; nothing to stop.");
+            }
+        }
+        else
+        {
+            var cluster = await EnsureClusterAsync(cancellationToken).ConfigureAwait(false);
+            if (!cluster.Succeeded) return cluster;
+        }
+
+        var script = action == ComposeAction.Stop
+            ? "export PATH=\"/usr/local/bin:$PATH\"\n" + StopForwards(bundle) + WorkloadActionScript(bundle, root, action)
+            : WorkloadActionScript(bundle, root, action);
+        var result = await Step(action.ToCommand(), script, cancellationToken).ConfigureAwait(false);
+        if (action != ComposeAction.Start || !result.Succeeded) return result;
+        var forwards = await Step("forwards", ForwardsScript(bundle), cancellationToken).ConfigureAwait(false);
+        return new KubernetesStepResult(forwards.Succeeded, (result.Output + "\n" + forwards.Output).Trim());
     }
 
     /// <summary>The last lines a pod logged (all its containers).</summary>

@@ -163,4 +163,35 @@ public class KubernetesTargetTests
         Assert.True(persistent > 0);
         Assert.True(persistent < script.IndexOf("$HOME/.docker/config.json", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void WorkloadActionScript_StopKeepsReplicasAndWaitsForPods()
+    {
+        var bundle = new KubernetesBundle { Release = "rel", Cluster = { "cluster/infra.json" } };
+        var script = KubernetesOrchestrator.WorkloadActionScript(bundle, Path.GetTempPath(), Crosspose.Core.Orchestration.ComposeAction.Stop);
+        Assert.Contains("helm get manifest 'rel' -n 'default'", script);
+        Assert.Contains("rollout\\.argoproj\\.io", script);
+        Assert.Contains($"annotate $o {KubernetesOrchestrator.ReplicasAnnotation}=$r --overwrite", script);
+        Assert.Contains("scale $o --replicas=0", script);
+        Assert.Contains("get pods -l \"$SEL\"", script);
+        Assert.Contains("{{range $k, $v := .spec.selector.matchLabels}}", script);
+        Assert.EndsWith("[ \"$F\" = 0 ]" + Environment.NewLine, script);
+    }
+
+    [Fact]
+    public void WorkloadActionScript_StartRestoresSavedReplicas()
+    {
+        var script = KubernetesOrchestrator.WorkloadActionScript(new KubernetesBundle { Release = "rel" }, Path.GetTempPath(), Crosspose.Core.Orchestration.ComposeAction.Start);
+        Assert.Contains($"{{{{index .metadata.annotations \"{KubernetesOrchestrator.ReplicasAnnotation}\"}}}}", script);
+        Assert.Contains("scale $o --replicas=$want", script);
+        Assert.Contains($"annotate $o {KubernetesOrchestrator.ReplicasAnnotation}-", script);
+    }
+
+    [Fact]
+    public void WorkloadActionScript_RestartUsesRestartAtForRollouts()
+    {
+        var script = KubernetesOrchestrator.WorkloadActionScript(new KubernetesBundle { Release = "rel" }, Path.GetTempPath(), Crosspose.Core.Orchestration.ComposeAction.Restart);
+        Assert.Contains("rollout.argoproj.io/*) kubectl -n 'default' patch $o --type merge -p \"{\\\"spec\\\":{\\\"restartAt\\\"", script);
+        Assert.Contains("rollout restart $o", script);
+    }
 }
