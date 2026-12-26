@@ -154,4 +154,13 @@ public class KubernetesTargetTests
         Assert.DoesNotContain("2>/dev/null; echo '---'", script);
         Assert.Contains(KubernetesOrchestrator.PodsMarker, script);
     }
+
+    [Fact]
+    public void RegistryScript_ReadsPodmansPersistentSignInsBeforeDockers()
+    {
+        var script = KubernetesOrchestrator.RegistryScript("default");
+        var persistent = script.IndexOf("$HOME/.config/containers/auth.json", StringComparison.Ordinal);
+        Assert.True(persistent > 0);
+        Assert.True(persistent < script.IndexOf("$HOME/.docker/config.json", StringComparison.Ordinal));
+    }
 }

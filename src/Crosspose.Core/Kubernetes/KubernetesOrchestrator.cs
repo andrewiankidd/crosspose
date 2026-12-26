@@ -235,6 +235,7 @@ public sealed class KubernetesOrchestrator
             export PATH="/usr/local/bin:$PATH"
             kubectl create namespace {{q}} --dry-run=client -o yaml | kubectl apply -f - >/dev/null
             AUTH="${REGISTRY_AUTH_FILE:-${XDG_RUNTIME_DIR:-/run/user/0}/containers/auth.json}"
+            [ -s "$AUTH" ] || AUTH="$HOME/.config/containers/auth.json"
             [ -s "$AUTH" ] || AUTH="$HOME/.docker/config.json"
             if [ -s "$AUTH" ]; then
               kubectl -n {{q}} create secret generic {{secret}} --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$AUTH" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
