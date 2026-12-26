@@ -47,6 +47,7 @@ public sealed class KubernetesOrchestrator
             ("helm", () => Step("helm", HelmScript(bundle, root), cancellationToken)),
             ("service-accounts", () => Step("service-accounts", ServiceAccountsScript(bundle.Namespace), cancellationToken)),
             ("forwards", () => Step("forwards", ForwardsScript(bundle), cancellationToken)),
+            ("jobs", () => RerunFailedJobsAsync(bundle, root, cancellationToken)),
         };
 
         foreach (var (name, run) in steps)
@@ -97,6 +98,52 @@ public sealed class KubernetesOrchestrator
         }
     }
 
+    /// <summary>Waits for the namespace's Deployments and Rollouts, then creates the release's failed Jobs again, once.</summary>
+    private async Task<KubernetesStepResult> RerunFailedJobsAsync(KubernetesBundle bundle, string root, CancellationToken cancellationToken)
+    {
+        var ns = KubernetesTarget.Quote(bundle.Namespace);
+        var list = await KubernetesTarget.RunAsync(_runner, $"export PATH=\"/usr/local/bin:$PATH\"\nkubectl -n {ns} get jobs -o json\n", cancellationToken).ConfigureAwait(false);
+        if (!list.IsSuccess)
+        {
+            _logger.LogWarning("event=kubernetes.jobs.list_failed exit={Exit} error={Error}", list.ExitCode, list.StandardError.Trim());
+            return new KubernetesStepResult(true, string.Empty);
+        }
+        IReadOnlyList<System.Text.Json.Nodes.JsonObject> failed;
+        try
+        {
+            failed = KubernetesJobs.FailedReleaseJobs(list.StandardOutput, bundle.Release);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "event=kubernetes.jobs.unreadable");
+            return new KubernetesStepResult(true, string.Empty);
+        }
+        if (failed.Count == 0) return new KubernetesStepResult(true, "No failed Jobs");
+
+        var names = failed.Select(j => (string?)j["metadata"]?["name"] ?? string.Empty).ToList();
+        _logger.LogInformation("Jobs {Jobs} failed; waiting for the workloads to be ready (up to {Minutes} minutes) to run them again.", string.Join(", ", names), JobRerunWait.TotalMinutes);
+        var dir = Path.Combine(root, ".run", "jobs");
+        Directory.CreateDirectory(dir);
+        var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
+        var seconds = (int)JobRerunWait.TotalSeconds;
+        script.AppendLine($"kubectl -n {ns} wait --for=condition=Available deployment --all --timeout={seconds}s >/dev/null 2>&1 || echo 'event=kubernetes.jobs.workloads_not_ready kind=Deployment'");
+        script.AppendLine($"END=$(( $(date +%s) + {seconds} ))");
+        script.AppendLine($"while [ $(date +%s) -lt $END ]; do N=$(kubectl -n {ns} get rollouts.argoproj.io -o jsonpath='{{range .items[*]}}{{.status.phase}}{{\"\\n\"}}{{end}}' 2>/dev/null | grep -v -c '^Healthy$'); [ \"$N\" = 0 ] && break; sleep 10; done");
+        foreach (var job in failed)
+        {
+            var name = (string?)job["metadata"]?["name"] ?? string.Empty;
+            var file = Path.Combine(dir, name + ".json");
+            File.WriteAllText(file, KubernetesJobs.Rerunnable(job).ToJsonString());
+            script.AppendLine($"kubectl -n {ns} delete job {KubernetesTarget.Quote(name)} --cascade=foreground --wait >/dev/null && kubectl -n {ns} create -f {KubernetesTarget.Quote(WslRunner.ToWslPath(file))} >/dev/null && echo 'event=kubernetes.jobs.rerun job={name} Created again after the workloads were ready'");
+        }
+        var result = await Step("jobs", script.ToString(), cancellationToken).ConfigureAwait(false);
+        foreach (var line in result.Output.Split('\n').Where(l => l.Contains("event=kubernetes.jobs.", StringComparison.Ordinal)))
+            _logger.LogInformation("{Line}", line.Trim());
+        return result;
+    }
+
+    internal static readonly TimeSpan JobRerunWait = TimeSpan.FromMinutes(30);
+
     internal const string PodsMarker = "@@crosspose-pods@@";
 
     /// <summary>The release's and the bundle's own workloads (for their selectors), then the namespace's pods: the namespace is shared with other bundles.</summary>
@@ -105,12 +152,12 @@ public sealed class KubernetesOrchestrator
         var ns = KubernetesTarget.Quote(bundle.Namespace);
         var rel = KubernetesTarget.Quote(bundle.Release);
         var script = new StringBuilder("export PATH=\"/usr/local/bin:$PATH\"\n");
-        script.Append($"W=$({{ helm get manifest {rel} -n {ns} 2>/dev/null; echo '---'; helm get hooks {rel} -n {ns} 2>/dev/null");
+        script.Append($"W=$({{ helm get manifest {rel} -n {ns} 2>/dev/null; echo; echo '---'; helm get hooks {rel} -n {ns} 2>/dev/null");
         foreach (var file in bundle.Persistent.Concat(bundle.Cluster))
         {
             var run = Interpolated(root, file);
             var path = File.Exists(run) ? run : Path.Combine(root, file);
-            script.Append($"; echo '---'; cat {KubernetesTarget.Quote(WslRunner.ToWslPath(path))}");
+            script.Append($"; echo; echo '---'; cat {KubernetesTarget.Quote(WslRunner.ToWslPath(path))}");
         }
         script.AppendLine($"; }} | kubectl get -n {ns} --ignore-not-found -o json -f - 2>/dev/null)");
         script.AppendLine("[ -n \"$W\" ] || W='{\"items\":[]}'");

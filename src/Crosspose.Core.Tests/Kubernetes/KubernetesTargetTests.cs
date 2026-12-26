@@ -143,4 +143,15 @@ public class KubernetesTargetTests
         Assert.Contains("type: postrenderer/v1", KubernetesTarget.UrlRewritePluginScript);
         Assert.Contains("${HELM_PLUGIN_DIR}/rewrite.sh", KubernetesTarget.UrlRewritePluginScript);
     }
+
+    [Fact]
+    public void PodsScript_SeparatesEachSourceOnItsOwnLine()
+    {
+        // The bundle's JSON lists end without a newline; "}---" would hide every later object from kubectl.
+        var bundle = new KubernetesBundle { Release = "rel", Cluster = { "cluster/infra.json" }, Persistent = { "cluster/volumes.json" } };
+        var script = KubernetesOrchestrator.PodsScript(bundle, Path.GetTempPath());
+        Assert.Equal(3, script.Split("echo; echo '---';").Length - 1);
+        Assert.DoesNotContain("2>/dev/null; echo '---'", script);
+        Assert.Contains(KubernetesOrchestrator.PodsMarker, script);
+    }
 }
