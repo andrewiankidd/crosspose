@@ -98,4 +98,13 @@ public class KubernetesTargetTests
         Assert.Equal(ContainerPlatforms.Linux, WorkloadPlatforms.FromFileNames(["docker-compose.app.linux.yml"]));
         Assert.Equal(ContainerPlatforms.Linux | ContainerPlatforms.Kubernetes, ContainerPlatformSettings.ParseCliValue("kubernetes"));
     }
+
+    [Fact]
+    public void NodeLimitsScript_LiftsPidCapsOnTheProfileNode()
+    {
+        var script = KubernetesTarget.NodeLimitsScript;
+        Assert.Contains($"podman update --pids-limit=-1 {KubernetesTarget.Profile}", script);
+        Assert.Contains("--format '{{.HostConfig.PidsLimit}}'", script);
+        Assert.Contains("DefaultTasksMax=infinity", script);
+    }
 }
