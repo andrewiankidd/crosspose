@@ -120,4 +120,11 @@ public class PodmanStartGateTests
         Assert.Equal("db", c.Service);
         Assert.Equal("running", c.State);
     }
+
+    [Theory]
+    [InlineData("97ebcc0b42e0_platform-erp-api-1", true)]
+    [InlineData("platform-erp-api-1", false)]
+    [InlineData("deadbeefcafe-x", false)]
+    public void IsRecreateTemporary_MatchesComposeReplacementNames(string name, bool expected) =>
+        Assert.Equal(expected, PodmanStartGate.IsRecreateTemporary(name));
 }
