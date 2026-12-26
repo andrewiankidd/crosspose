@@ -132,7 +132,7 @@ Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, 
 4. Builds infra images, applies the cluster objects with compose-style `${VAR:-default}` expanded from the environment, and points cluster DNS at the host names (`host-names` and `network-aliases`).
 5. Runs `helm upgrade --install`, then forwards each `host-names` port from the distro so a browser on the host reaches it.
 
-`crosspose down --dir <output>` uninstalls the release and deletes the cluster objects; the cluster keeps running. The release goes in namespace `default`, which in-cluster URLs such as `service.default.svc.cluster.local` name. Doctor registers `kubernetes-tools-wsl` (installs minikube, kubectl and helm in the distro from their release URLs, checksums verified) and `minikube-cluster` (starts the profile) when a deployed or newest dekompose output is a Kubernetes bundle, or with `--platform kubernetes`.
+`crosspose down --dir <output>` starts the cluster if it is stopped, then uninstalls the release and deletes the cluster objects; the cluster keeps running. The release goes in namespace `default`, which in-cluster URLs such as `service.default.svc.cluster.local` name. Doctor registers `kubernetes-tools-wsl` (installs minikube, kubectl and helm in the distro from their release URLs, checksums verified) and `minikube-cluster` (starts the profile) when a deployed or newest dekompose output is a Kubernetes bundle, or with `--platform kubernetes`.
 
 ### `doctor.additional-checks`
 
