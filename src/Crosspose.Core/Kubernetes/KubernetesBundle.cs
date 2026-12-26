@@ -57,6 +57,10 @@ public sealed class KubernetesBundle
     [YamlMember(Alias = "host-names")]
     public List<KubernetesHostName> HostNames { get; set; } = new();
 
+    /// <summary>Literal URL prefixes replaced in the rendered chart at install (helm post-renderer), as compose rewrites env from local-service-match.</summary>
+    [YamlMember(Alias = "url-rewrites")]
+    public List<KubernetesUrlRewrite> UrlRewrites { get; set; } = new();
+
     public static string ManifestPath(string bundleDirectory) => Path.Combine(bundleDirectory, Folder, ManifestFileName);
 
     public static bool IsBundle(string? directory) => !string.IsNullOrWhiteSpace(directory) && File.Exists(ManifestPath(directory));
@@ -165,6 +169,15 @@ public sealed class KubernetesImageBuild
     /// <summary>Build context folder, relative to the kubernetes folder; holds the Dockerfile.</summary>
     [YamlMember(Alias = "context")]
     public string Context { get; set; } = string.Empty;
+}
+
+public sealed class KubernetesUrlRewrite
+{
+    [YamlMember(Alias = "from")]
+    public string From { get; set; } = string.Empty;
+
+    [YamlMember(Alias = "to")]
+    public string To { get; set; } = string.Empty;
 }
 
 public sealed class KubernetesHostName

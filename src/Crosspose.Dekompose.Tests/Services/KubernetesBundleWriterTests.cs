@@ -77,7 +77,7 @@ public class KubernetesBundleWriterTests : IDisposable
         {
             Match = "*",
             HostNames = { ["web-app"] = "web.localhost" },
-            Kubernetes = new DekomposeKubernetes { Controllers = { new DekomposeKubernetesController { Name = "argo-rollouts", Namespace = "argo-rollouts", Manifest = "https://example.test/install.yaml" } } },
+            Kubernetes = new DekomposeKubernetes { Controllers = { new DekomposeKubernetesController { Name = "argo-rollouts", Namespace = "argo-rollouts", Manifest = "https://example.test/install.yaml" } }, Infra = { ["db"] = new DekomposeKubernetesInfra { Memory = "1Gi", Cpu = "2" } } },
             Infrastructure =
             {
                 new DekomposeInfraDefinition
@@ -136,6 +136,7 @@ public class KubernetesBundleWriterTests : IDisposable
         Assert.Equal(["postgres", "-c", "max_connections=50"], db["args"]!.AsArray().Select(a => (string)a!));
         Assert.Equal(["sh", "-c", "pg_isready -U $USER"], db["readinessProbe"]!["exec"]!["command"]!.AsArray().Select(a => (string)a!));
         Assert.Equal(4, (int)db["readinessProbe"]!["failureThreshold"]!);
+        Assert.Equal(("1Gi", "2", "1Gi"), ((string?)db["resources"]!["limits"]!["memory"], (string?)db["resources"]!["limits"]!["cpu"], (string?)db["resources"]!["requests"]!["memory"]));
         Assert.Contains(infra, i => (string?)i["kind"] == "Service" && (string?)i["metadata"]!["name"] == "db");
         var mount = Assert.Single(db["volumeMounts"]!.AsArray())!;
         Assert.Equal(("db-data", "/var/lib/postgresql/data"), ((string?)mount["name"], (string?)mount["mountPath"]));
@@ -153,6 +154,75 @@ public class KubernetesBundleWriterTests : IDisposable
         var host = Assert.Single(bundle.HostNames);
         Assert.Equal(("web.localhost", "web-app"), (host.Name, host.Service));
         Assert.Equal([8080], host.Ports);
+    }
+
+    [Fact]
+    public async Task Write_RewritesLocalServiceUrlsThroughVirtualServicesAndServices()
+    {
+        const string manifest = """
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: worker
+            spec:
+              template:
+                spec:
+                  containers:
+                  - name: worker
+                    image: worker:1
+                    env:
+                    - name: API_ROOT
+                      value: https://local-test-svc-elemos.example.com/api/
+                    - name: CORE_ROOT
+                      value: https://local-test-svc-core.example.com
+                    - name: GONE_ROOT
+                      value: https://local-test-svc-gone.example.com
+            ---
+            apiVersion: v1
+            kind: Service
+            metadata:
+              name: core
+            spec:
+              ports:
+              - port: 8080
+            ---
+            apiVersion: v1
+            kind: Service
+            metadata:
+              name: api
+            spec:
+              ports:
+              - port: 80
+            ---
+            apiVersion: networking.istio.io/v1
+            kind: VirtualService
+            metadata:
+              name: api-ingress
+            spec:
+              hosts:
+              - local-test-svc-elemos.example.com
+              http:
+              - route:
+                - destination:
+                    host: api.default.svc.cluster.local
+            """;
+        var rule = new DekomposeRuleSet { Match = "*", LocalServiceMatch = { "local-*.example.com" } };
+        var manifestPath = Path.Combine(_tempDir, "rendered.yaml");
+        Directory.CreateDirectory(_tempDir);
+        File.WriteAllText(manifestPath, manifest);
+        var composeDir = Path.Combine(_tempDir, "_compose");
+        var generator = new ComposeGenerator(NullLogger<ComposeGenerator>.Instance, _ => true);
+        await generator.GenerateAsync(manifestPath, composeDir, "net", false, false, [rule], CancellationToken.None);
+        var chart = Path.Combine(_tempDir, "worker-1.0.0.tgz");
+        File.WriteAllText(chart, "chart");
+
+        var bundle = new KubernetesBundleWriter(NullLogger.Instance).Write(new KubernetesBundleInputs(
+            manifestPath, composeDir, _tempDir, chart, "worker", [], [], [rule], generator.ResolvedSecretKeys, generator.ResolvedSecretFiles));
+
+        Assert.Equal(
+            [("https://local-test-svc-elemos.example.com", "http://api:80"), ("https://local-test-svc-core.example.com", "http://core:8080")],
+            bundle.UrlRewrites.Select(r => (r.From, r.To)));
+        Assert.Equal(bundle.UrlRewrites.Count, KubernetesBundle.Load(_tempDir).UrlRewrites.Count);
     }
 
     private List<JsonNode> Items(KubernetesBundle bundle, string file)

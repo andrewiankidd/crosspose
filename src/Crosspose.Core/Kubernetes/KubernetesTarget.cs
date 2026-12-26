@@ -87,6 +87,31 @@ public static class KubernetesTarget
         fi
         """;
 
+    public const string UrlRewritePlugin = "crosspose-url-rewrite";
+
+    // Helm 4 takes a post-renderer only as a plugin; this one replaces literal prefixes listed tab-separated in the file it is given.
+    public const string UrlRewritePluginScript = $$$"""
+        D=/usr/local/share/crosspose/{{{UrlRewritePlugin}}}
+        mkdir -p "$D"
+        cat > "$D/plugin.yaml" <<'CROSSPOSE_PLUGIN'
+        apiVersion: v1
+        name: {{{UrlRewritePlugin}}}
+        type: postrenderer/v1
+        runtime: subprocess
+        version: 0.1.0
+        runtimeConfig:
+          platformCommand:
+          - command: ${HELM_PLUGIN_DIR}/rewrite.sh
+        CROSSPOSE_PLUGIN
+        cat > "$D/rewrite.sh" <<'CROSSPOSE_PLUGIN'
+        #!/bin/sh
+        exec awk -v pairs="$1" 'BEGIN { while ((getline l < pairs) > 0) { t = index(l, "\t"); if (t > 1) { n++; f[n] = substr(l, 1, t - 1); r[n] = substr(l, t + 1) } } }
+        { line = $0; for (i = 1; i <= n; i++) { out = ""; while ((p = index(line, f[i])) > 0) { out = out substr(line, 1, p - 1) r[i]; line = substr(line, p + length(f[i])) } line = out line } print line }'
+        CROSSPOSE_PLUGIN
+        chmod +x "$D/rewrite.sh"
+        helm plugin list 2>/dev/null | grep -q '^{{{UrlRewritePlugin}}}[[:space:]]' || helm plugin install "$D" >/dev/null
+        """;
+
     public static bool IsRunning(string statusOutput) =>
         statusOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() == "Running";
 

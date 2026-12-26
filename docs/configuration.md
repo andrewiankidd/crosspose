@@ -108,7 +108,7 @@ Each rule is matched against the chart name (glob semantics). The rule can decla
 - `url-overrides`: substring replacements applied to env values after port remapping, each `from` and `to` (an empty `to` blanks the match). Add `env: [NAME, ...]` to limit an entry to those env var names, for example to blank `http://not-deployed` only in the service roots an app skips when empty while other variables keep a value their entrypoints require.
 - `shared-infra`: infra names defined for both OSes that a mixed render runs only once, valued `linux` or `windows` (for example `mssql: linux`). Services on the other OS reach the kept instance through the NAT gateway (Windows to Linux) or the WSL host (Linux to Windows), so both sides share one database or broker. Renders with `--target-os`, or charts whose workloads all share one OS, keep using their own instance.
 - `restart-after`: services to restart once, keyed by compose service name, after any listed service finishes during `up` (for example `app: [register-plugins]`). Use it for a service that reads at startup what a later job writes, such as routes a registration job adds. Dekompose writes it to the compose file as `x-crosspose-restart-after`; on Podman, `up` waits for the listed service to finish, whatever its exit code, then recreates the service once, with the services that depend on it, since some images do not start a second time in the same container. A job that already finished in an earlier `up` does not trigger it.
-- `kubernetes`: settings used only by `--runtime kubernetes`. `controllers` lists controllers the chart's custom kinds need to run, each `name`, `namespace` and `manifest` (the URL of its install manifest), for example Argo Rollouts for a chart whose workloads are Rollouts. See [Kubernetes target](#kubernetes-target).
+- `kubernetes`: settings used only by `--runtime kubernetes`. `controllers` lists controllers the chart's custom kinds need to run, each `name`, `namespace` and `manifest` (the URL of its install manifest), for example Argo Rollouts for a chart whose workloads are Rollouts. `values` are helm values applied last. `infra` sets `memory` (limit and request) and `cpu` (limit) per infra entry, as Kubernetes quantities, for example `mssql: {memory: 3Gi}`, since SQL Server otherwise sizes itself to the whole node; compose output does not change. See [Kubernetes target](#kubernetes-target).
 - `dev`: per-service dev mode profiles (mount points, local build, watch, debug, commands). See [Dev mode](helm-chart-authoring.md#dev-mode).
 - `env`: (See the [Crosspose.Dekompose.Core doc](crosspose.dekompose.core/README.md)) list of environment rewrite rules that target the infra definitions.
 
@@ -122,7 +122,9 @@ Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, 
 - `cluster/infra.json`: a Deployment and Service per `infra` entry; an entry with `build` becomes an image built inside minikube.
 - `cluster/volumes.json`: a PersistentVolumeClaim per named infra volume, mounted at the same path. Listed under `persistent`, so `crosspose down` keeps it, as compose keeps volumes.
 - `cluster/aliases.json`: a Service under each compose service name that the chart has no Service for, with the container ports, so values written for compose (`http://<compose service>:<container port>`) work in the cluster.
-- `crosspose.kubernetes.yml`: the manifest: release, namespace, chart, values, controllers, the chart's custom kinds, image builds and host names.
+- `crosspose.kubernetes.yml`: the manifest: release, namespace, chart, values, controllers, the chart's custom kinds, image builds, host names and URL rewrites.
+
+`local-service-match` URLs in the render (`https://<env>-svc-<name>.<domain>`) become `url-rewrites`, as compose's `--remap-ports` rewrites them in env: each host an Istio VirtualService lists goes to its first route's destination Service, otherwise to the chart's Service `<name>`, at that Service's port. The chart builds these URLs in templates, so `up` replaces them in the rendered chart with a helm post-renderer plugin (`crosspose-url-rewrite`, installed in the distro); values stay as they are. A host with no Service in the profile stays as rendered (`event=dekompose.kubernetes.url_rewrite_no_service`).
 
 `crosspose up --dir <output>` then, in the crosspose distro and as root:
 
@@ -130,7 +132,7 @@ Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, 
 2. Copies Podman's registry sign-ins into the pull secret `crosspose-registry` and adds it to the namespace's service accounts.
 3. Applies each controller's manifest and waits for it; a custom kind no controller serves gets a placeholder CRD, so the install is accepted and nothing acts on those objects (for example ExternalSecret, VirtualService).
 4. Builds infra images, applies the cluster objects with compose-style `${VAR:-default}` expanded from the environment, and points cluster DNS at the host names (`host-names` and `network-aliases`).
-5. Runs `helm upgrade --install`, then forwards each `host-names` port from the distro so a browser on the host reaches it.
+5. Runs `helm upgrade --install`. A Job whose pod template changed cannot be patched, so when the upgrade names one it is deleted and the upgrade runs once more (`event=kubernetes.helm.job_replaced`). Then it forwards each `host-names` port from the distro so a browser on the host reaches it.
 
 Every `up` lifts the minikube node's pid limits: podman caps the node at 2048 and the node's systemd gives each container 15% of that (307 threads), which mono and SQL Server outgrow, so a container fails with "Cannot fork".
 

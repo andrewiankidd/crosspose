@@ -125,4 +125,22 @@ public class KubernetesTargetTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void UrlRewritesTsv_LongestPrefixFirstAndPluginNamed()
+    {
+        var bundle = new KubernetesBundle
+        {
+            UrlRewrites =
+            {
+                new() { From = "https://a.example.com", To = "http://a:80" },
+                new() { From = "https://a.example.com.extra", To = "http://b:80" },
+                new() { From = "", To = "http://ignored" }
+            }
+        };
+        Assert.Equal("https://a.example.com.extra\thttp://b:80\nhttps://a.example.com\thttp://a:80\n", KubernetesOrchestrator.UrlRewritesTsv(bundle));
+        Assert.Contains($"name: {KubernetesTarget.UrlRewritePlugin}", KubernetesTarget.UrlRewritePluginScript);
+        Assert.Contains("type: postrenderer/v1", KubernetesTarget.UrlRewritePluginScript);
+        Assert.Contains("${HELM_PLUGIN_DIR}/rewrite.sh", KubernetesTarget.UrlRewritePluginScript);
+    }
 }

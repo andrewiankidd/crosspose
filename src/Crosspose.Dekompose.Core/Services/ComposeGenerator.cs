@@ -1152,7 +1152,7 @@ public sealed class ComposeGenerator
     /// that matches the full service URL and captures the service name from the <c>svc-&lt;name&gt;</c>
     /// segment within the wildcard portion.
     /// </summary>
-    private static Regex? BuildServiceGlobRegex(string pattern)
+    internal static Regex? BuildServiceGlobRegex(string pattern)
     {
         var star = pattern.IndexOf('*');
         if (star < 0)

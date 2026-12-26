@@ -289,6 +289,16 @@ public sealed class KubernetesOrchestrator
         }
         foreach (var set in bundle.Set)
             args.Append(" --set ").Append(KubernetesTarget.Quote(KubernetesBundle.Interpolate(set, _environment)));
+        var plugin = string.Empty;
+        if (bundle.UrlRewrites.Count > 0)
+        {
+            var rewrites = Interpolated(root, "url-rewrites.tsv");
+            Directory.CreateDirectory(Path.GetDirectoryName(rewrites)!);
+            File.WriteAllText(rewrites, UrlRewritesTsv(bundle));
+            plugin = KubernetesTarget.UrlRewritePluginScript + "\n";
+            args.Append(" --post-renderer ").Append(KubernetesTarget.UrlRewritePlugin)
+                .Append(" --post-renderer-args ").Append(KubernetesTarget.Quote(WslRunner.ToWslPath(rewrites)));
+        }
         var chart = KubernetesTarget.Quote(WslRunner.ToWslPath(Path.Combine(root, bundle.Chart)));
         var release = KubernetesTarget.Quote(bundle.Release);
         var ns = KubernetesTarget.Quote(bundle.Namespace);
@@ -297,13 +307,31 @@ public sealed class KubernetesOrchestrator
         return $"""
             set -e
             export PATH="/usr/local/bin:$PATH"
-            if helm -n {ns} history {release} -o json >/dev/null 2>&1 && ! helm -n {ns} history {release} -o json | grep -q '"status":"deployed"'; then
+            {plugin}if helm -n {ns} history {release} -o json >/dev/null 2>&1 && ! helm -n {ns} history {release} -o json | grep -q '"status":"deployed"'; then
               helm -n {ns} uninstall {release} --wait --timeout 5m >/dev/null
               echo 'Removed release {bundle.Release}, which has no deployed revision'
             fi
-            helm upgrade --install {release} {chart} -n {ns}{args} --server-side=false --timeout 10m
+            if ! OUT=$(helm upgrade --install {release} {chart} -n {ns}{args} --server-side=false --timeout 10m 2>&1); then
+              echo "$OUT"
+              JOBS=$(printf '%s\n' "$OUT" | grep -o 'cannot patch "[^"]*" with kind Job' | cut -d'"' -f2 | sort -u)
+              [ -n "$JOBS" ] || exit 1
+              for J in $JOBS; do
+                kubectl -n {ns} delete job "$J" --cascade=foreground --wait >/dev/null
+                echo "event=kubernetes.helm.job_replaced job=$J A Job's pod template cannot change in place; deleted it so the upgrade creates it again"
+              done
+              helm upgrade --install {release} {chart} -n {ns}{args} --server-side=false --timeout 10m
+            else
+              echo "$OUT"
+            fi
             """;
     }
+
+    /// <summary>One rewrite per line, from and to separated by a tab, longest from first so a prefix never shadows a longer one.</summary>
+    internal static string UrlRewritesTsv(KubernetesBundle bundle) =>
+        string.Concat(bundle.UrlRewrites
+            .Where(r => r.From.Length > 0 && !r.From.Contains('\t') && !r.To.Contains('\t'))
+            .OrderByDescending(r => r.From.Length)
+            .Select(r => $"{r.From}\t{r.To}\n"));
 
     internal static string NodeLabelsScript(KubernetesBundle bundle)
     {
