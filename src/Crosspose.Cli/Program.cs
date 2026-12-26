@@ -325,8 +325,17 @@ async Task<int> RunKubernetesAsync(ComposeOptions composer)
         case ComposeAction.Down:
             result = await kubernetes.DownAsync(composer.Directory!);
             break;
+        case ComposeAction.Stop:
+            result = await kubernetes.StopAsync(composer.Directory!);
+            break;
+        case ComposeAction.Start:
+            result = await kubernetes.StartAsync(composer.Directory!);
+            break;
+        case ComposeAction.Restart:
+            result = await kubernetes.RestartAsync(composer.Directory!);
+            break;
         default:
-            logger.LogError("event=kubernetes.action_unsupported action={Action} A Kubernetes bundle supports up and down; use kubectl in the distro for the rest.", composer.Action.ToCommand());
+            logger.LogError("event=kubernetes.action_unsupported action={Action} A Kubernetes bundle supports up, down, start, stop and restart; use kubectl in the distro for the rest.", composer.Action.ToCommand());
             return 1;
     }
     Console.WriteLine(result.Output);
