@@ -125,4 +125,12 @@ public class DevOverlayTests : IDisposable
     [Fact]
     public void QuoteArgument_EscapesQuotes() =>
         Assert.Equal("\"echo \\\"hi\\\"\"", DevController.QuoteArgument("echo \"hi\""));
+
+    [Fact]
+    public void LastLine_SkipsPodmanComposesExecutingLine()
+    {
+        var stderr = "service \"erp-api\" depends on undefined service \"mssql\": invalid compose project\nError: executing /usr/local/bin/docker-compose -p platform up: exit status 1\n";
+        Assert.Equal("service \"erp-api\" depends on undefined service \"mssql\": invalid compose project", DevController.LastLine(stderr));
+        Assert.Equal("only line", DevController.LastLine("only line"));
+    }
 }

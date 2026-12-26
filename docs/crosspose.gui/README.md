@@ -43,7 +43,7 @@ A bundle written by `dekompose --runtime kubernetes` (Dekompose GUI: Target `kub
 
 ![Projects view with a Kubernetes project](../../assets/screencaps/crosspose-gui-projects-kubernetes.png)
 
-`--view <Charts|Compose Bundles|Projects|Containers|Images|Volumes>` opens on that view and `--project <name>` selects a project in it; with `--screenshot <png>` this is how the documentation images are made.
+`--view <Charts|Compose Bundles|Projects|Containers|Images|Volumes>` opens on that view and `--project <name>` selects a project in it; with `--screenshot <png>` this is how the documentation images are made. `--container <name> [--tab <Logs|Inspect|Bind mounts|Exec|Dev|Files|Stats>]` opens that container's details on the tab, and `--screenshot` then captures the details window; give it time to load with `--screenshot-delay <seconds>`.
 
 ## Containers view
 

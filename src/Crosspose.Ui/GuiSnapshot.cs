@@ -17,6 +17,9 @@ public static class GuiSnapshot
     public static TimeSpan Delay { get; private set; } = TimeSpan.FromSeconds(8);
     public static bool IsActive => Path is not null;
 
+    /// <summary>A window to capture instead of the main window, such as a details window the app opened for the snapshot.</summary>
+    public static Window? Target { get; set; }
+
     public static void Attach(Application app, IReadOnlyList<string> args, ILogger? logger = null)
     {
         for (var i = 0; i < args.Count - 1; i++)
@@ -36,7 +39,7 @@ public static class GuiSnapshot
                 timer.Stop();
                 try
                 {
-                    Save(window, Path);
+                    Save(Target ?? window, Path);
                     logger?.LogInformation("Saved screenshot {Path}", Path);
                     app.Shutdown(0);
                 }
