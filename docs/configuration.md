@@ -133,6 +133,7 @@ Experimental. `crosspose dekompose --runtime kubernetes` (Linux workloads only, 
 3. Applies each controller's manifest and waits for it; a custom kind no controller serves gets a placeholder CRD, so the install is accepted and nothing acts on those objects (for example ExternalSecret, VirtualService).
 4. Builds infra images, applies the cluster objects with compose-style `${VAR:-default}` expanded from the environment, and points cluster DNS at the host names (`host-names` and `network-aliases`).
 5. Runs `helm upgrade --install`. A Job whose pod template changed cannot be patched, so when the upgrade names one it is deleted and the upgrade runs once more (`event=kubernetes.helm.job_replaced`). Then it forwards each `host-names` port from the distro so a browser on the host reaches it.
+6. Helm starts every Job at once, without the sync-wave order Argo CD gives them, so a Job that calls a workload can fail before that workload is ready. When a Job of the release has failed, `up` waits up to 30 minutes for the namespace's Deployments to be Available and its Argo Rollouts Healthy, then creates each failed Job again once (`event=kubernetes.jobs.rerun`); the copies are kept under `.run/jobs/`.
 
 Every `up` lifts the minikube node's pid limits: podman caps the node at 2048 and the node's systemd gives each container 15% of that (307 threads), which mono and SQL Server outgrow, so a container fails with "Cannot fork".
 

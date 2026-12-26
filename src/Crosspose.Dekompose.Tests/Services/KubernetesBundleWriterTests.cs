@@ -21,6 +21,7 @@ public class KubernetesBundleWriterTests : IDisposable
               labels:
                 app: web
                 tier: front
+                app.kubernetes.io/instance: rendered-as
             spec:
               nodeSelector:
                 kubernetes.io/os: linux
@@ -129,6 +130,7 @@ public class KubernetesBundleWriterTests : IDisposable
         var alias = Assert.Single(Items(bundle, "aliases.json"));
         Assert.Equal("web-app", (string?)alias["metadata"]!["name"]);
         Assert.Equal("front", (string?)alias["spec"]!["selector"]!["tier"]);
+        Assert.Equal("web", (string?)alias["spec"]!["selector"]!["app.kubernetes.io/instance"]);
         Assert.Equal(8080, (int)alias["spec"]!["ports"]![0]!["port"]!);
 
         var infra = Items(bundle, "infra.json");

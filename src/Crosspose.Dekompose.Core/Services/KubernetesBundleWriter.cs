@@ -91,7 +91,7 @@ public sealed class KubernetesBundleWriter
         bundle.Cluster.Add(WriteList(clusterDir, "infra.json", infra, root));
 
         var chartServices = documents.Where(d => Kind(d) == "Service").Select(d => Name(d)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var (aliases, servicePorts) = BuildAliasServices(documents, inputs.ComposeDirectory, chartServices);
+        var (aliases, servicePorts) = BuildAliasServices(documents, inputs.ComposeDirectory, chartServices, inputs.Release);
         bundle.Cluster.Add(WriteList(clusterDir, "aliases.json", aliases, root));
 
         bundle.HostNames = BuildHostNames(inputs.RuleSets, servicePorts);
@@ -285,7 +285,7 @@ public sealed class KubernetesBundleWriter
     }
 
     private (List<JsonObject> Aliases, Dictionary<string, List<int>> ServicePorts) BuildAliasServices(
-        IReadOnlyList<Dictionary<string, object?>> documents, string composeDirectory, HashSet<string> chartServices)
+        IReadOnlyList<Dictionary<string, object?>> documents, string composeDirectory, HashSet<string> chartServices, string release)
     {
         var aliases = new List<JsonObject>();
         var servicePorts = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
@@ -318,7 +318,8 @@ public sealed class KubernetesBundleWriter
                 continue;
             }
             var selector = new JsonObject();
-            foreach (var (k, v) in podLabels) selector[k] = v?.ToString();
+            // The render used dekompose's own release name; the installed pods carry the bundle's.
+            foreach (var (k, v) in podLabels) selector[k] = ReleaseLabels.Contains(k) ? release : v?.ToString();
             aliases.Add(ServiceFor(serviceName, selector, ports));
         }
         return (aliases, servicePorts);
@@ -377,6 +378,8 @@ public sealed class KubernetesBundleWriter
         }
         return result.OrderByDescending(r => r.From.Length).ToList();
     }
+
+    private static readonly HashSet<string> ReleaseLabels = new(StringComparer.Ordinal) { "app.kubernetes.io/instance", "release" };
 
     private static readonly HashSet<string> NodeOwnLabels = new(StringComparer.Ordinal)
     {
