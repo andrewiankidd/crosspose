@@ -2676,9 +2676,11 @@ public class ContainerRow : INotifyPropertyChanged
                 {
                     _image = value;
                     OnPropertyChanged(nameof(Image));
+                    OnPropertyChanged(nameof(ImageShort));
                 }
             }
         }
+        public string ImageShort => Crosspose.Core.Orchestration.ImageNames.Short(_image);
         public string Ports { get; set; } = string.Empty;
         private string _state = string.Empty;
         public string State

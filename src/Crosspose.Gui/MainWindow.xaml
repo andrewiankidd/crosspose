@@ -653,7 +653,13 @@
                                         </GridViewColumn.CellTemplate>
                                     </GridViewColumn>
                                     <GridViewColumn Header="Container" Width="200" DisplayMemberBinding="{Binding Id}" />
-                                    <GridViewColumn Header="Image" Width="200" DisplayMemberBinding="{Binding Image}" />
+                                    <GridViewColumn Header="Image" Width="240">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding ImageShort}" ToolTip="{Binding Image}" />
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
                                     <GridViewColumn Header="Ports" Width="160">
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
