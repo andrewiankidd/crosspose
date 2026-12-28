@@ -673,4 +673,29 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Assert.Contains("http://localhost:80/live", compose);
         Assert.Contains("GET /live HTTP/1.0", compose);
     }
+
+    [Fact]
+    public async Task ChartResourceLimits_BecomeComposeMemLimitReservationAndCpus()
+    {
+        var workload = Workload("api", "linux", 80).Replace(
+            "        - containerPort: 80",
+            "        - containerPort: 80\n        resources:\n          requests:\n            memory: 256Mi\n            cpu: 100m\n          limits:\n            memory: 1Gi\n            cpu: 1500m");
+
+        await Run(workload);
+
+        var compose = File.ReadAllText(Directory.GetFiles(Path.Combine(_tempDir, "out"), "docker-compose.api.linux.yml").Single());
+        Assert.Contains("mem_limit: 1g", compose);
+        Assert.Contains("mem_reservation: 256m", compose);
+        Assert.Contains("cpus: 1.5", compose);
+    }
+
+    [Fact]
+    public async Task ChartWithoutResources_LeavesComposeUnlimited()
+    {
+        await Run(Workload("api", "linux", 80));
+
+        var compose = File.ReadAllText(Directory.GetFiles(Path.Combine(_tempDir, "out"), "docker-compose.api.linux.yml").Single());
+        Assert.DoesNotContain("mem_limit", compose);
+        Assert.DoesNotContain("cpus", compose);
+    }
 }

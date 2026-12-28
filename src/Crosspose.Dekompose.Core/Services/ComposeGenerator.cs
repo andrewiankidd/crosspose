@@ -453,7 +453,8 @@ public sealed class ComposeGenerator
                 Environment = env,
                 Restart = "on-failure",
                 IsJob = string.Equals(kind, "Job", StringComparison.OrdinalIgnoreCase),
-                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq, GetMap(container, "startupProbe"))
+                Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq, GetMap(container, "startupProbe")),
+                Resources = ResourcesFor(container, svcName, os)
             };
             var volumeMounts = BuildVolumes(container, volumes, runtimeContext, outputDirectory, os, configMaps, servicePortMap, remapServicePorts, service.NamedVolumeRefs, serviceWorkloadKey);
             service.Volumes.AddRange(volumeMounts);
@@ -501,7 +502,8 @@ public sealed class ComposeGenerator
                     IsInitContainer = true,
                     Command = command,
                     Args = args,
-                    User = GetRunAsUserName(container)
+                    User = GetRunAsUserName(container),
+                    Resources = ResourcesFor(container, svcName, os)
                 };
                 var volumeMounts = BuildVolumes(container, volumes, runtimeContext, outputDirectory, os, configMaps, servicePortMap, remapServicePorts, initService.NamedVolumeRefs, serviceWorkloadKey);
                 initService.Volumes.AddRange(volumeMounts);
@@ -989,6 +991,9 @@ public sealed class ComposeGenerator
             {
                 definition["extra_hosts"] = svc.ExtraHosts;
             }
+
+            foreach (var (key, value) in svc.Resources)
+                definition[key] = value;
 
             svcMap[svc.Name] = definition;
         }
@@ -1642,6 +1647,19 @@ public sealed class ComposeGenerator
         public string? User { get; set; }
         public List<string>? Args { get; set; }
         public Dictionary<string, object?>? Healthcheck { get; set; }
+        /// <summary>mem_limit, mem_reservation and cpus from the chart container's resources (empty when it sets none).</summary>
+        public Dictionary<string, object?> Resources { get; set; } = new();
+    }
+
+    private Dictionary<string, object?> ResourcesFor(Dictionary<string, object?> container, string serviceName, string os)
+    {
+        var skipped = new List<string>();
+        var resources = ComposeResources.From(container.TryGetValue("resources", out var r) ? r : null, skipped);
+        foreach (var value in skipped)
+            _logger.LogWarning("event=dekompose.resources_skipped service={Service} value={Value} Not a Kubernetes quantity; the compose service gets no such limit.", serviceName, value);
+        // Windows containers take a memory limit but no reservation.
+        if (string.Equals(os, "windows", StringComparison.OrdinalIgnoreCase)) resources.Remove("mem_reservation");
+        return resources;
     }
 
     private List<string> BuildExtraHosts(RuleRuntimeContext runtimeContext, bool targetIsWindows)

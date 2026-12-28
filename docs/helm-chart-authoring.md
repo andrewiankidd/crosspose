@@ -104,6 +104,8 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- `
   --infra --remap-ports --compress
 ```
 
+**Resource limits:** a container's `resources` carry into its compose service: `limits.memory` becomes `mem_limit`, `requests.memory` becomes `mem_reservation` (Linux only; Windows containers take no reservation) and `limits.cpu` becomes `cpus` (`1536Mi` → `1536m`, `500m` → `0.5`). A chart that sets `resources: {}` leaves the service unlimited. A value that is not a Kubernetes quantity is skipped with `event=dekompose.resources_skipped`. To size a stack locally, set the limits in `crosspose/values.yaml` so only the local render uses them.
+
 **Supplying external files:** The bundled files are defaults. You can always supply your own with `--values` and `--dekompose-config` regardless of whether the chart embeds a `crosspose/` directory. External files take precedence.
 
 ## Profiles
