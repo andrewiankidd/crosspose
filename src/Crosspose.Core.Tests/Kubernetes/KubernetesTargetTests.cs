@@ -139,6 +139,8 @@ public class KubernetesTargetTests
             }
         };
         Assert.Equal("https://a.example.com.extra\thttp://b:80\nhttps://a.example.com\thttp://a:80\n", KubernetesOrchestrator.UrlRewritesTsv(bundle));
+        bundle.UrlRewrites.Insert(0, new KubernetesUrlRewrite { From = "http://not-deployed", To = "", Env = { "A_ROOT", "B_ROOT" } });
+        Assert.Equal("https://a.example.com.extra\thttp://b:80\nhttps://a.example.com\thttp://a:80\nhttp://not-deployed\t\tA_ROOT,B_ROOT\n", KubernetesOrchestrator.UrlRewritesTsv(bundle));
         Assert.Contains($"name: {KubernetesTarget.UrlRewritePlugin}", KubernetesTarget.UrlRewritePluginScript);
         Assert.Contains("type: postrenderer/v1", KubernetesTarget.UrlRewritePluginScript);
         Assert.Contains("${HELM_PLUGIN_DIR}/rewrite.sh", KubernetesTarget.UrlRewritePluginScript);

@@ -179,6 +179,10 @@ public class KubernetesBundleWriterTests : IDisposable
                       value: https://local-test-svc-core.example.com
                     - name: GONE_ROOT
                       value: https://local-test-svc-gone.example.com
+                    - name: MAIL_ROOT
+                      value: http://mail.default.svc.cluster.local:80
+                    - name: CORE_INTERNAL
+                      value: http://core.default.svc.cluster.local:8080
             ---
             apiVersion: v1
             kind: Service
@@ -208,7 +212,12 @@ public class KubernetesBundleWriterTests : IDisposable
                 - destination:
                     host: api.default.svc.cluster.local
             """;
-        var rule = new DekomposeRuleSet { Match = "*", LocalServiceMatch = { "local-*.example.com" } };
+        var rule = new DekomposeRuleSet
+        {
+            Match = "*",
+            LocalServiceMatch = { "local-*.example.com" },
+            UrlOverrides = { new DekomposeUrlOverride { From = "http://not-deployed", To = "", Env = { "GONE_ROOT", "MAIL_ROOT" } } }
+        };
         var manifestPath = Path.Combine(_tempDir, "rendered.yaml");
         Directory.CreateDirectory(_tempDir);
         File.WriteAllText(manifestPath, manifest);
@@ -222,9 +231,17 @@ public class KubernetesBundleWriterTests : IDisposable
             manifestPath, composeDir, _tempDir, chart, "worker", [], [], [rule], generator.ResolvedSecretKeys, generator.ResolvedSecretFiles));
 
         Assert.Equal(
-            [("https://local-test-svc-webapp.example.com", "http://api:80"), ("https://local-test-svc-core.example.com", "http://core:8080")],
-            bundle.UrlRewrites.Select(r => (r.From, r.To)));
-        Assert.Equal(bundle.UrlRewrites.Count, KubernetesBundle.Load(_tempDir).UrlRewrites.Count);
+            [
+                ("https://local-test-svc-webapp.example.com", "http://api:80", ""),
+                ("http://mail.default.svc.cluster.local:80", "http://not-deployed", ""),
+                ("https://local-test-svc-core.example.com", "http://core:8080", ""),
+                ("https://local-test-svc-gone.example.com", "http://not-deployed", ""),
+                ("http://not-deployed", "", "GONE_ROOT,MAIL_ROOT")
+            ],
+            bundle.UrlRewrites.Select(r => (r.From, r.To, string.Join(',', r.Env))));
+        var loaded = KubernetesBundle.Load(_tempDir).UrlRewrites;
+        Assert.Equal(bundle.UrlRewrites.Count, loaded.Count);
+        Assert.Equal(["GONE_ROOT", "MAIL_ROOT"], loaded[^1].Env);
     }
 
     private List<JsonNode> Items(KubernetesBundle bundle, string file)

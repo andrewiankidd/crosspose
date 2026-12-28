@@ -90,6 +90,7 @@ public static class KubernetesTarget
     public const string UrlRewritePlugin = "crosspose-url-rewrite";
 
     // Helm 4 takes a post-renderer only as a plugin; this one replaces literal prefixes listed tab-separated in the file it is given.
+    // A third column limits a rewrite to the value: lines of those env names, and an emptied value becomes "".
     public const string UrlRewritePluginScript = $$$"""
         D=/usr/local/share/crosspose/{{{UrlRewritePlugin}}}
         mkdir -p "$D"
@@ -105,8 +106,14 @@ public static class KubernetesTarget
         CROSSPOSE_PLUGIN
         cat > "$D/rewrite.sh" <<'CROSSPOSE_PLUGIN'
         #!/bin/sh
-        exec awk -v pairs="$1" 'BEGIN { while ((getline l < pairs) > 0) { t = index(l, "\t"); if (t > 1) { n++; f[n] = substr(l, 1, t - 1); r[n] = substr(l, t + 1) } } }
-        { line = $0; for (i = 1; i <= n; i++) { out = ""; while ((p = index(line, f[i])) > 0) { out = out substr(line, 1, p - 1) r[i]; line = substr(line, p + length(f[i])) } line = out line } print line }'
+        exec awk -v pairs="$1" 'BEGIN { while ((getline l < pairs) > 0) { t = index(l, "\t"); if (t > 1) { n++; f[n] = substr(l, 1, t - 1); r[n] = substr(l, t + 1); e[n] = ""; u = index(r[n], "\t"); if (u > 0) { e[n] = "," substr(r[n], u + 1) ","; r[n] = substr(r[n], 1, u - 1) } } } }
+        { line = $0
+          if (line ~ /^[ \t]*(- )?name:[ \t]*/) { nm = line; sub(/^[ \t]*(- )?name:[ \t]*/, "", nm); gsub(/[" \t]/, "", nm) }
+          isval = line ~ /^[ \t]*value:/
+          for (i = 1; i <= n; i++) { if (e[i] != "" && !(isval && index(e[i], "," nm ",") > 0)) continue
+            out = ""; while ((p = index(line, f[i])) > 0) { out = out substr(line, 1, p - 1) r[i]; line = substr(line, p + length(f[i])) } line = out line
+            if (e[i] != "" && line ~ /^[ \t]*value:[ \t]*(#.*)?$/) { sub(/value:[ \t]*/, "value: \"\" ", line); sub(/[ \t]*$/, "", line) } }
+          print line }'
         CROSSPOSE_PLUGIN
         chmod +x "$D/rewrite.sh"
         helm plugin list 2>/dev/null | grep -q '^{{{UrlRewritePlugin}}}[[:space:]]' || helm plugin install "$D" >/dev/null

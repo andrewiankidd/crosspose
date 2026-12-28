@@ -480,12 +480,16 @@ public sealed class KubernetesOrchestrator
             """;
     }
 
-    /// <summary>One rewrite per line, from and to separated by a tab, longest from first so a prefix never shadows a longer one.</summary>
-    internal static string UrlRewritesTsv(KubernetesBundle bundle) =>
-        string.Concat(bundle.UrlRewrites
-            .Where(r => r.From.Length > 0 && !r.From.Contains('\t') && !r.To.Contains('\t'))
-            .OrderByDescending(r => r.From.Length)
-            .Select(r => $"{r.From}\t{r.To}\n"));
+    /// <summary>
+    /// One rewrite per line, from and to separated by a tab, longest from first so a prefix never shadows a longer one.
+    /// Env-limited rewrites follow, with the env names as a third column, so they see the already rewritten values.
+    /// </summary>
+    internal static string UrlRewritesTsv(KubernetesBundle bundle)
+    {
+        var valid = bundle.UrlRewrites.Where(r => r.From.Length > 0 && !r.From.Contains('\t') && !r.To.Contains('\t')).ToList();
+        return string.Concat(valid.Where(r => r.Env.Count == 0).OrderByDescending(r => r.From.Length).Select(r => $"{r.From}\t{r.To}\n"))
+            + string.Concat(valid.Where(r => r.Env.Count > 0).Select(r => $"{r.From}\t{r.To}\t{string.Join(',', r.Env)}\n"));
+    }
 
     internal static string NodeLabelsScript(KubernetesBundle bundle)
     {

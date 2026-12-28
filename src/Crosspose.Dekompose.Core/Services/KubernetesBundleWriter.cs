@@ -373,11 +373,29 @@ public sealed class KubernetesBundleWriter
                 else if (servicePorts.TryGetValue(service, out var port))
                     result.Add(new KubernetesUrlRewrite { From = from, To = $"http://{service.ToLowerInvariant()}:{port}" });
                 else if (missing.Add(from))
-                    _logger.LogWarning("event=dekompose.kubernetes.url_rewrite_no_service url={Url} service={Service} The chart has no Service by that name in this profile; the URL is left as rendered.", from, service);
+                {
+                    result.Add(new KubernetesUrlRewrite { From = from, To = NotDeployed });
+                    _logger.LogInformation("event=dekompose.kubernetes.url_rewrite_no_service url={Url} service={Service} The chart has no Service by that name in this profile; the URL becomes {NotDeployed}, as in compose.", from, service, NotDeployed);
+                }
             }
         }
-        return result.OrderByDescending(r => r.From.Length).ToList();
+        // In-cluster URLs of a Service outside the profile are unreachable too, as compose treats them.
+        foreach (System.Text.RegularExpressions.Match match in ClusterUrl.Matches(manifest))
+        {
+            if (servicePorts.ContainsKey(match.Groups["svc"].Value) || !missing.Add(match.Value)) continue;
+            result.Add(new KubernetesUrlRewrite { From = match.Value, To = NotDeployed });
+            _logger.LogInformation("event=dekompose.kubernetes.url_rewrite_no_service url={Url} service={Service} The chart has no Service by that name in this profile; the URL becomes {NotDeployed}, as in compose.", match.Value, match.Groups["svc"].Value, NotDeployed);
+        }
+        var ordered = result.OrderByDescending(r => r.From.Length).ToList();
+        // url-overrides limited to env names apply after, to the rewritten values, as compose applies them.
+        foreach (var o in ruleSets.SelectMany(r => r.UrlOverrides).Where(o => !string.IsNullOrEmpty(o.From) && o.Env.Count > 0))
+            ordered.Add(new KubernetesUrlRewrite { From = o.From, To = o.To ?? string.Empty, Env = o.Env.Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e.Trim()).ToList() });
+        return ordered;
     }
+
+    private const string NotDeployed = "http://not-deployed";
+
+    private static readonly System.Text.RegularExpressions.Regex ClusterUrl = new(@"https?://(?<svc>[A-Za-z0-9-]+)\.default\.svc\.cluster\.local(?::\d+(?![0-9]))?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static readonly HashSet<string> ReleaseLabels = new(StringComparer.Ordinal) { "app.kubernetes.io/instance", "release" };
 
@@ -455,10 +473,12 @@ public sealed class KubernetesBundleWriter
         var result = new List<KubernetesHostName>();
         foreach (var rule in ruleSets)
         {
-            foreach (var (service, name) in rule.HostNames)
+            foreach (var (service, rawName) in rule.HostNames)
             {
+                var (name, port) = ComposeGenerator.SplitHostName(rawName);
                 if (result.Any(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-                result.Add(new KubernetesHostName { Name = name, Service = service, Ports = servicePorts.GetValueOrDefault(service) ?? new List<int>() });
+                var ports = port is { } own ? new List<int> { own } : servicePorts.GetValueOrDefault(service) ?? new List<int>();
+                result.Add(new KubernetesHostName { Name = name, Service = service, Ports = ports });
             }
             foreach (var (service, names) in rule.NetworkAliases)
             {

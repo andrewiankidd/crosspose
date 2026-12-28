@@ -210,7 +210,7 @@ public sealed class ComposeGenerator
 
         Directory.CreateDirectory(outputDirectory);
 
-        PinHostNamePorts(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
+        PinHostNamePorts(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames, runtimeContext.HostNamePorts);
         RewriteSameOsUrls(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.HostNames);
         AddSyncWaveDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList());
         AddRuleDependencies(byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs)).ToList(), runtimeContext.DependsOn);
@@ -1524,12 +1524,22 @@ public sealed class ComposeGenerator
     /// from containers and from a browser on the host. Moves the service's allocated host ports there and repoints every
     /// URL that addressed the allocated port.
     /// </summary>
-    private void PinHostNamePorts(IReadOnlyList<ComposeService> all, IReadOnlyDictionary<string, string> hostNames)
+    private void PinHostNamePorts(IReadOnlyList<ComposeService> all, IReadOnlyDictionary<string, string> hostNames, IReadOnlyDictionary<string, int> hostNamePorts)
     {
         if (hostNames.Count == 0) return;
         var moved = new Dictionary<string, string>();
         foreach (var svc in all.Where(s => hostNames.ContainsKey(s.Name)))
         {
+            // A host name with its own port publishes only that container port, on the same host port.
+            if (hostNamePorts.TryGetValue(svc.Name, out var own))
+            {
+                if (!PortFree(own))
+                    _logger.LogWarning("event=dekompose.host_name.port_in_use service={Service} port={Port} host port is in use on this machine; the stack will not start until it is freed",
+                        svc.Name, own);
+                svc.Ports.RemoveAll(p => p.Split(':') is { Length: 2 } parts && parts[1] == own.ToString());
+                svc.Ports.Add($"{own}:{own}");
+                continue;
+            }
             for (var i = 0; i < svc.Ports.Count; i++)
             {
                 var parts = svc.Ports[i].Split(':');
@@ -1548,6 +1558,16 @@ public sealed class ComposeGenerator
             foreach (var key in svc.Environment.Keys.ToList())
                 svc.Environment[key] = url.Replace(svc.Environment[key], m =>
                     moved.TryGetValue(m.Groups["port"].Value, out var to) ? m.Groups["prefix"].Value + to : m.Value);
+    }
+
+    /// <summary>A host-names value: <c>name</c>, or <c>name:port</c> to publish only that container port on the same host port.</summary>
+    public static (string Name, int? Port) SplitHostName(string value)
+    {
+        var trimmed = value.Trim();
+        var colon = trimmed.LastIndexOf(':');
+        return colon > 0 && int.TryParse(trimmed[(colon + 1)..], out var port) && port is > 0 and < 65536
+            ? (trimmed[..colon], port)
+            : (trimmed, null);
     }
 
     private static void RewriteSameOsUrls(IReadOnlyList<ComposeService> all, IReadOnlyDictionary<string, string> hostNames)
@@ -1695,6 +1715,7 @@ public sealed class ComposeGenerator
         private readonly HashSet<string> _keepLoopbackEnv = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _networkAliases = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _hostNames = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _hostNamePorts = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _restartAfter = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _dependsOn = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _localServicePatterns;
@@ -1721,6 +1742,7 @@ public sealed class ComposeGenerator
 
         public IReadOnlyDictionary<string, List<string>> NetworkAliases => _networkAliases;
         public IReadOnlyDictionary<string, string> HostNames => _hostNames;
+        public IReadOnlyDictionary<string, int> HostNamePorts => _hostNamePorts;
         public IReadOnlyDictionary<string, List<string>> RestartAfter => _restartAfter;
         public IReadOnlyDictionary<string, List<string>> DependsOn => _dependsOn;
 
@@ -1781,14 +1803,17 @@ public sealed class ComposeGenerator
                         if (!string.IsNullOrWhiteSpace(trigger) && !merged.Contains(trigger.Trim(), StringComparer.OrdinalIgnoreCase))
                             merged.Add(trigger.Trim());
                 }
-                foreach (var (service, hostName) in rule.HostNames)
+                foreach (var (service, rawHostName) in rule.HostNames)
                 {
-                    if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(hostName)) continue;
-                    context._hostNames[service.Trim()] = hostName.Trim();
+                    if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(rawHostName)) continue;
+                    var (hostName, hostPort) = SplitHostName(rawHostName);
+                    context._hostNames[service.Trim()] = hostName;
+                    if (hostPort is { } port) context._hostNamePorts[service.Trim()] = port;
+                    else context._hostNamePorts.Remove(service.Trim());
                     if (!context._networkAliases.TryGetValue(service.Trim(), out var aliasList))
                         context._networkAliases[service.Trim()] = aliasList = new List<string>();
-                    if (!aliasList.Contains(hostName.Trim(), StringComparer.OrdinalIgnoreCase))
-                        aliasList.Add(hostName.Trim());
+                    if (!aliasList.Contains(hostName, StringComparer.OrdinalIgnoreCase))
+                        aliasList.Add(hostName);
                 }
                 foreach (var (service, aliases) in rule.NetworkAliases)
                 {

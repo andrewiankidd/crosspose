@@ -178,6 +178,10 @@ public sealed class KubernetesUrlRewrite
 
     [YamlMember(Alias = "to")]
     public string To { get; set; } = string.Empty;
+
+    /// <summary>Env var names the rewrite is limited to (a dekompose url-override with env); empty applies it everywhere.</summary>
+    [YamlMember(Alias = "env")]
+    public List<string> Env { get; set; } = new();
 }
 
 public sealed class KubernetesHostName

@@ -614,6 +614,28 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
+    public async Task HostNames_WithAPort_PublishOnlyThatPortOnTheSameHostPort()
+    {
+        var rule = new DekomposeRuleSet { Match = "*", HostNames = { ["api-api"] = "api.localhost:8089" } };
+
+        var outDir = await RunWithRules(Workload("api", "windows", 80), rule);
+
+        var api = File.ReadAllText(Path.Combine(outDir, "docker-compose.api.windows.yml")).Replace("\r\n", "\n");
+        Assert.Contains("- 8089:8089", api);
+        Assert.DoesNotContain("- 80:80", api);
+        Assert.Matches(@"- \d+:80\n", api);
+        Assert.Contains("aliases:\n        - api.localhost\n", api);
+        Assert.DoesNotContain("api.localhost:8089", api);
+    }
+
+    [Theory]
+    [InlineData("reports.localhost", "reports.localhost", null)]
+    [InlineData("reports.localhost:8089", "reports.localhost", 8089)]
+    [InlineData(" reports.localhost:x ", "reports.localhost:x", null)]
+    public void SplitHostName_ReadsAnOptionalPort(string value, string name, int? port) =>
+        Assert.Equal((name, port), ComposeGenerator.SplitHostName(value));
+
+    [Fact]
     public async Task DependsOn_WaitsForAJobToCompleteAndSkipsAbsentServices()
     {
         var rule = new DekomposeRuleSet { Match = "*", DependsOn = { ["api-api"] = new List<string> { "schema-schema", "not-rendered" } } };
