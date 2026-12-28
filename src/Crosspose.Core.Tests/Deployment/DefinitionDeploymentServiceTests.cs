@@ -37,6 +37,29 @@ public class DefinitionDeploymentServiceTests : IDisposable
         Assert.Single(Directory.GetDirectories(deployments));
     }
 
+    [Fact]
+    public async Task ChartVersion_ComesFromTheBundleWhenNotGiven()
+    {
+        var bundle = Bundle("versioned", "docker-compose.app.linux.yml");
+        File.WriteAllText(Path.Combine(bundle, "_chart.yaml"), "chartName: my-chart\nchartVersion: 1.2.3\ncreatedAt: 2026-12-28T00:00:00Z\n");
+        var deployments = Path.Combine(_root, "deployments");
+
+        var result = await new DefinitionDeploymentService().PrepareAsync(Request(bundle, deployments));
+
+        Assert.Equal("1.2.3", result.Metadata.ChartVersion);
+    }
+
+    [Fact]
+    public async Task ChartVersion_GivenOneWins()
+    {
+        var bundle = Bundle("pinned", "docker-compose.app.linux.yml");
+        File.WriteAllText(Path.Combine(bundle, "_chart.yaml"), "chartVersion: 1.2.3\n");
+
+        var result = await new DefinitionDeploymentService().PrepareAsync(new DefinitionDeploymentRequest { SourcePath = bundle, BaseDirectory = Path.Combine(_root, "deployments"), ProjectName = "my-chart", ChartVersion = "9.9.9", ReplaceExisting = true });
+
+        Assert.Equal("9.9.9", result.Metadata.ChartVersion);
+    }
+
     private string Bundle(string name, string composeFile)
     {
         var dir = Path.Combine(_root, "bundles", name);

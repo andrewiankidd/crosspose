@@ -905,7 +905,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         return new DeploymentRow
         {
             Project = metadata?.Project ?? DeploymentMetadataStore.ExtractProjectFromDirName(dirName),
-            Version = metadata?.ChartVersion ?? string.Empty,
+            Version = metadata?.ChartVersion ?? DefinitionDeploymentService.ChartVersionIn(directory) ?? string.Empty,
             FullPath = directory,
             Runtime = kubernetes ? "kubernetes" : "compose",
             LastAction = lastAction,

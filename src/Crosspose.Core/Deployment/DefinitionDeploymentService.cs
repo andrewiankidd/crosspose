@@ -80,7 +80,7 @@ public sealed class DefinitionDeploymentService
         var metadata = new DeploymentMetadata
         {
             Project = projectSegment,
-            ChartVersion = request.ChartVersion,
+            ChartVersion = string.IsNullOrWhiteSpace(request.ChartVersion) ? ChartVersionIn(targetDirectory) : request.ChartVersion,
             SourcePath = request.SourcePath,
             LastAction = "Prepared"
         };
@@ -94,6 +94,20 @@ public sealed class DefinitionDeploymentService
             TargetPath = targetDirectory,
             Metadata = metadata
         });
+    }
+
+    /// <summary>The chart version Dekompose recorded in the bundle's <c>_chart.yaml</c>, or null when it has none.</summary>
+    public static string? ChartVersionIn(string directory)
+    {
+        var path = Path.Combine(directory, "_chart.yaml");
+        if (!File.Exists(path)) return null;
+        foreach (var line in File.ReadLines(path))
+            if (line.StartsWith("chartVersion:", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = line["chartVersion:".Length..].Trim().Trim('"', '\'');
+                return value.Length == 0 ? null : value;
+            }
+        return null;
     }
 
     // Same compose project name means the next `up` updates the running stack in place.
