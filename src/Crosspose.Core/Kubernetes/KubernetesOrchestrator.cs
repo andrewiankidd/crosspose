@@ -573,6 +573,9 @@ public sealed class KubernetesOrchestrator
             // Restarted in a loop: a port-forward ends when the pod behind the Service is replaced.
             script.AppendLine($"setsid sh -c 'while true; do kubectl -n {bundle.Namespace} port-forward --address 0.0.0.0 svc/{host.Service} {ports}; sleep 2; done' >/var/log/crosspose-{id}.log 2>&1 < /dev/null &");
             script.AppendLine($"echo $! > /run/crosspose/{id}.pid");
+            // WSL kills the forward if the script ends before setsid detaches it, so wait until it listens.
+            script.AppendLine($"i=0; until grep -q 'Forwarding from' /var/log/crosspose-{id}.log || [ $i -ge 30 ]; do sleep 1; i=$((i+1)); done");
+            script.AppendLine($"grep -q 'Forwarding from' /var/log/crosspose-{id}.log || echo 'event=kubernetes.forward_not_listening host={host.Name} log=/var/log/crosspose-{id}.log' >&2");
             script.AppendLine($"echo 'Forwarding {host.Name} ports {string.Join(",", host.Ports)} from the distro (log /var/log/crosspose-{id}.log)'");
         }
         return script.ToString();

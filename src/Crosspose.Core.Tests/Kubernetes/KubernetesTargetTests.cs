@@ -188,6 +188,17 @@ public class KubernetesTargetTests
     }
 
     [Fact]
+    public void ForwardsScript_WaitsUntilEachForwardListens()
+    {
+        var bundle = new KubernetesBundle { Release = "rel", HostNames = { new KubernetesHostName { Name = "app.localhost", Service = "app", Ports = { 8080 } } } };
+        var script = KubernetesOrchestrator.ForwardsScript(bundle);
+        var start = script.IndexOf("setsid sh -c", StringComparison.Ordinal);
+        var wait = script.IndexOf("until grep -q 'Forwarding from' /var/log/crosspose-forward-rel-app.log", StringComparison.Ordinal);
+        Assert.True(start >= 0 && wait > start);
+        Assert.Contains("event=kubernetes.forward_not_listening host=app.localhost", script);
+    }
+
+    [Fact]
     public void WorkloadActionScript_RestartUsesRestartAtForRollouts()
     {
         var script = KubernetesOrchestrator.WorkloadActionScript(new KubernetesBundle { Release = "rel" }, Path.GetTempPath(), Crosspose.Core.Orchestration.ComposeAction.Restart);
