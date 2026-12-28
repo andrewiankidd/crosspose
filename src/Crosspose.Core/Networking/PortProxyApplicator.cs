@@ -140,37 +140,12 @@ public static class PortProxyApplicator
         var deploymentRoot = Configuration.CrossposeEnvironment.DeploymentDirectory;
         if (Directory.Exists(deploymentRoot))
         {
-            // One rule per listen port: when deployments claim the same port, the one being brought up wins.
-            var byPort = new Dictionary<int, Deployment.ReversePortProxyRequirement>();
-            foreach (var projectDir in Directory.GetDirectories(deploymentRoot))
-            {
-                foreach (var versionDir in Directory.GetDirectories(projectDir))
-                {
-                    foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(versionDir)) byPort.TryAdd(r.Port, r);
-                }
-                foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(projectDir)) byPort.TryAdd(r.Port, r);
-            }
-            if (!string.IsNullOrWhiteSpace(activeDeploymentDir) && Directory.Exists(activeDeploymentDir))
-            {
-                foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(activeDeploymentDir))
-                {
-                    if (byPort.TryGetValue(r.Port, out var other) && other.ConnectPort != r.ConnectPort)
-                        logger.LogInformation("event=portproxy.reverse_conflict port={Port} active={Active} replaced={Replaced}", r.Port, r.ConnectPort, other.ConnectPort);
-                    byPort[r.Port] = r;
-                }
-            }
+            var byPort = ReverseRequirementsByPort(logger, deploymentRoot, activeDeploymentDir);
             var reverseReqs = byPort.Values.ToList();
 
             var wslHostIp = await WslHostResolver.ResolveAsync(runner, cancellationToken);
             if (!string.IsNullOrWhiteSpace(wslHostIp))
-            {
-                // Rules left by deployments that no longer need them would block a Windows service publishing that port.
-                foreach (var stale in StaleReverseRules(await GetPortProxyOutputAsync(runner, cancellationToken) ?? string.Empty, wslHostIp!, byPort.Keys.ToHashSet()))
-                {
-                    var removed = await runner.RunElevatedAsync("netsh", $"interface portproxy delete v4tov4 listenaddress={wslHostIp} listenport={stale.ListenPort}", cancellationToken);
-                    logger.LogInformation("event=portproxy.reverse_stale_removed listen={Address}:{Port} connect={ConnectPort} ok={Ok}", wslHostIp, stale.ListenPort, stale.ConnectPort, removed.IsSuccess);
-                }
-            }
+                await RemoveStaleReverseRulesAsync(runner, logger, wslHostIp!, byPort.Keys.ToHashSet(), cancellationToken);
 
             if (reverseReqs.Count > 0)
             {
@@ -293,6 +268,49 @@ public static class PortProxyApplicator
     }
 
     /// <summary>Reverse rules (WSL host address to 127.0.0.1) whose listen port no deployment asks for.</summary>
+    /// <summary>Removes reverse rules no deployment needs; run before compose up, since such a rule blocks a Windows service publishing its port.</summary>
+    public static async Task RemoveStaleReverseRulesAsync(ProcessRunner runner, ILogger logger, string? activeDeploymentDir, CancellationToken cancellationToken = default)
+    {
+        var deploymentRoot = Configuration.CrossposeEnvironment.DeploymentDirectory;
+        if (!Directory.Exists(deploymentRoot)) return;
+        var wslHostIp = await WslHostResolver.ResolveAsync(runner, cancellationToken);
+        if (string.IsNullOrWhiteSpace(wslHostIp)) return;
+        await RemoveStaleReverseRulesAsync(runner, logger, wslHostIp!, ReverseRequirementsByPort(logger, deploymentRoot, activeDeploymentDir).Keys.ToHashSet(), cancellationToken);
+    }
+
+    private static async Task RemoveStaleReverseRulesAsync(ProcessRunner runner, ILogger logger, string wslHostIp, IReadOnlySet<int> needed, CancellationToken cancellationToken)
+    {
+        foreach (var stale in StaleReverseRules(await GetPortProxyOutputAsync(runner, cancellationToken) ?? string.Empty, wslHostIp, needed))
+        {
+            var removed = await runner.RunElevatedAsync("netsh", $"interface portproxy delete v4tov4 listenaddress={wslHostIp} listenport={stale.ListenPort}", cancellationToken);
+            logger.LogInformation("event=portproxy.reverse_stale_removed listen={Address}:{Port} connect={ConnectPort} ok={Ok}", wslHostIp, stale.ListenPort, stale.ConnectPort, removed.IsSuccess);
+        }
+    }
+
+    // One rule per listen port: when deployments claim the same port, the one being brought up wins.
+    private static Dictionary<int, Deployment.ReversePortProxyRequirement> ReverseRequirementsByPort(ILogger logger, string deploymentRoot, string? activeDeploymentDir)
+    {
+        var byPort = new Dictionary<int, Deployment.ReversePortProxyRequirement>();
+        foreach (var projectDir in Directory.GetDirectories(deploymentRoot))
+        {
+            foreach (var versionDir in Directory.GetDirectories(projectDir))
+            {
+                foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(versionDir)) byPort.TryAdd(r.Port, r);
+            }
+            foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(projectDir)) byPort.TryAdd(r.Port, r);
+        }
+        if (!string.IsNullOrWhiteSpace(activeDeploymentDir) && Directory.Exists(activeDeploymentDir))
+        {
+            foreach (var r in Deployment.PortProxyRequirementLoader.LoadReverse(activeDeploymentDir))
+            {
+                if (byPort.TryGetValue(r.Port, out var other) && other.ConnectPort != r.ConnectPort)
+                    logger.LogInformation("event=portproxy.reverse_conflict port={Port} active={Active} replaced={Replaced}", r.Port, r.ConnectPort, other.ConnectPort);
+                byPort[r.Port] = r;
+            }
+        }
+        return byPort;
+    }
+
     internal static IReadOnlyList<(int ListenPort, int ConnectPort)> StaleReverseRules(string proxyOutput, string wslHostIp, IReadOnlySet<int> needed) =>
         ParsePortProxyRules(proxyOutput)
             .Where(r => r.ListenAddress.Equals(wslHostIp, StringComparison.OrdinalIgnoreCase)

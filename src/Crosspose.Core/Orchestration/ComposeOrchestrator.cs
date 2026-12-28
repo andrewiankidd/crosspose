@@ -82,6 +82,18 @@ public sealed class ComposeOrchestrator
 
         var effectiveProjectName = request.ProjectName ?? layout.ProjectName;
 
+        if (request.Action == ComposeAction.Up && layout.WindowsFiles.Count > 0 && request.Platform is null or ComposePlatform.Docker && OperatingSystem.IsWindows())
+        {
+            try
+            {
+                await PortProxyApplicator.RemoveStaleReverseRulesAsync(_processRunner, _loggerFactory.CreateLogger("crosspose.portproxy"), layout.RootPath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("event=portproxy.reverse_stale_check_failed error={Error}", ex.Message);
+            }
+        }
+
         if (layout.WindowsFiles.Count > 0 && request.Platform is null or ComposePlatform.Docker)
         {
             dockerTask = RunComposeAsync(
