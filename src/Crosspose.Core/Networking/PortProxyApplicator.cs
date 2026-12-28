@@ -161,9 +161,19 @@ public static class PortProxyApplicator
             }
             var reverseReqs = byPort.Values.ToList();
 
+            var wslHostIp = await WslHostResolver.ResolveAsync(runner, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(wslHostIp))
+            {
+                // Rules left by deployments that no longer need them would block a Windows service publishing that port.
+                foreach (var stale in StaleReverseRules(await GetPortProxyOutputAsync(runner, cancellationToken) ?? string.Empty, wslHostIp!, byPort.Keys.ToHashSet()))
+                {
+                    var removed = await runner.RunElevatedAsync("netsh", $"interface portproxy delete v4tov4 listenaddress={wslHostIp} listenport={stale.ListenPort}", cancellationToken);
+                    logger.LogInformation("event=portproxy.reverse_stale_removed listen={Address}:{Port} connect={ConnectPort} ok={Ok}", wslHostIp, stale.ListenPort, stale.ConnectPort, removed.IsSuccess);
+                }
+            }
+
             if (reverseReqs.Count > 0)
             {
-                var wslHostIp = await WslHostResolver.ResolveAsync(runner, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(wslHostIp))
                 {
                     proxyOutput = await GetPortProxyOutputAsync(runner, cancellationToken);
@@ -281,6 +291,15 @@ public static class PortProxyApplicator
         }
         return false;
     }
+
+    /// <summary>Reverse rules (WSL host address to 127.0.0.1) whose listen port no deployment asks for.</summary>
+    internal static IReadOnlyList<(int ListenPort, int ConnectPort)> StaleReverseRules(string proxyOutput, string wslHostIp, IReadOnlySet<int> needed) =>
+        ParsePortProxyRules(proxyOutput)
+            .Where(r => r.ListenAddress.Equals(wslHostIp, StringComparison.OrdinalIgnoreCase)
+                        && r.ConnectAddress.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                        && !needed.Contains(r.ListenPort))
+            .Select(r => (r.ListenPort, r.ConnectPort))
+            .ToList();
 
     private static IEnumerable<PortProxyEntry> ParsePortProxyRules(string output)
     {
