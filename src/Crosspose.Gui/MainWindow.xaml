@@ -22,6 +22,8 @@
     <DockPanel>
         <Menu DockPanel.Dock="Top" Background="{DynamicResource SidebarBackground}" Foreground="{DynamicResource TextPrimary}">
             <MenuItem Header="_File">
+                <MenuItem Header="_Open Bundle Folder..." Click="OnOpenBundleClick" />
+                <Separator />
                 <MenuItem Header="_Quit" Click="OnQuitClick" />
             </MenuItem>
             <MenuItem Header="_View">

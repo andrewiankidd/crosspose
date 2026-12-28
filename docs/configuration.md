@@ -151,3 +151,47 @@ Doctor automatically honors the list saved in `crosspose.yml`:
 - `port-proxy:<listenPort>:<connectPort>@<network>` - created by Dekompose whenever an infra definition exposes a Windows host port. The Doctor fix wires up `netsh interface portproxy` plus a firewall rule so Windows containers can reach Podman services.
 
 You can author these keys manually or rely on Crosspose.Dekompose / Crosspose.Dekompose.Gui, which call `DoctorCheckRegistrar.EnsureChecks(...)` after each run.
+
+## Bundles
+
+A bundle is a folder someone else made ready to run: rendered compose files plus a `crosspose-bundle.yml` at its root.
+Open it with `Crosspose.Gui.exe --bundle <folder>`, with **File > Open Bundle Folder...**, or by starting a
+`Crosspose.Gui.exe` that sits inside the bundle (crosspose looks up to three folders above the exe). When the bundle
+has a manifest, crosspose keeps its own data in the bundle's `.crosspose` folder (portable mode), so deleting the
+bundle folder removes everything.
+
+The bundle shows in **Compose Bundles**. If the crosspose WSL distro is missing, Doctor opens first. **Deploy** then:
+
+1. signs podman (and docker, for Windows compose files) in to each `registries` entry not signed in yet; Azure
+   Container Registry hosts use `az acr login --expose-token`, so run `az login` first;
+2. generates the `secrets` once per bundle folder (kept in `.crosspose/state`), copies the files into the project
+   and writes the environment values to the project's `.env`, which compose reads;
+3. starts the stack;
+4. runs the `hooks.postUp` steps in order from the bundle root, with the generated environment, and shows their output
+   in **Logs**.
+
+```yaml
+name: demo-stack            # project name
+version: 1.2.3              # shown in the Version column
+compose: compose            # folder with the docker-compose.*.yml files
+registries: [example.azurecr.io]
+secrets:
+  - file: secrets/ids.pfx   # relative to the compose folder
+    generate: self-signed-pfx
+    subject: CN=localhost
+    passwordEnv: IDS_CERT_PASSWORD   # generated and added to the environment
+  - file: secrets/flags.txt
+    generate: text
+    value: "# local feature flags"
+  - env: DB_PASSWORD
+    generate: password      # upper, lower, digit and one of _-. ; length defaults to 24
+hooks:
+  postUp:
+    - name: Seed
+      run: scripts/seed.ps1 # relative to the bundle root
+      args: [-Step, PostUp]
+      shell: pwsh           # pwsh (falls back to powershell), powershell, or sh (runs in the WSL distro)
+      timeoutMinutes: 30
+```
+
+A bundle carries no secret values: only what to generate.

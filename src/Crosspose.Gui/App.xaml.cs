@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,8 +21,25 @@ public partial class App : Application
 
     public static string? InitialTab { get; private set; }
 
+    /// <summary>--bundle &lt;dir&gt;, or the bundle the exe sits in (a folder above it with crosspose-bundle.yml): opened in Compose Bundles.</summary>
+    public static string? InitialBundle { get; private set; }
+
+    // Before anything reads AppDataLocator: a bundle keeps crosspose's data under its own .crosspose folder.
+    private static void OpenBundleFromArgs(string[] args)
+    {
+        var i = Array.FindIndex(args, a => a.Equals("--bundle", StringComparison.OrdinalIgnoreCase));
+        var root = i >= 0 && i < args.Length - 1 ? args[i + 1] : Crosspose.Core.Bundles.BundleManifest.FindRoot(AppContext.BaseDirectory);
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return;
+        InitialBundle = Path.GetFullPath(root);
+        if (!File.Exists(Path.Combine(InitialBundle, Crosspose.Core.Bundles.BundleManifest.FileName))) return;
+        if (Environment.GetEnvironmentVariable("CROSSPOSE_PORTABLE_ROOT") is not null || File.Exists(Path.Combine(AppContext.BaseDirectory, ".portable"))) return;
+        var data = Directory.CreateDirectory(Path.Combine(InitialBundle, ".crosspose")).FullName;
+        Environment.SetEnvironmentVariable("CROSSPOSE_PORTABLE_ROOT", data, EnvironmentVariableTarget.Process);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        OpenBundleFromArgs(e.Args);
         base.OnStartup(e);
 
         // Linux stacks need no Administrator; only the Windows port proxy and firewall fixes do, and they elevate on their own.

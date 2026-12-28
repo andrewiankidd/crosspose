@@ -131,7 +131,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // Propagate portable mode to child processes (Doctor.Gui, Dekompose.Gui, CLI tools)
         AppDataLocator.PropagatePortableMode();
 
+        if (App.InitialBundle is { } bundle) OpenBundle(bundle, select: false);
         await PreloadAllViewsAsync();
+        if (_openedBundles.Count > 0) await ShowOpenedBundleAsync(_openedBundles[^1]);
         _refreshTimer.Start();
         OnPropertyChanged(nameof(LogOutput));
         InfoText = "View and manage cross-platform compose bundles that are ready for use.";
@@ -965,6 +967,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 };
                 Projects.Add(entry);
             }
+            foreach (var opened in _openedBundles) Projects.Add(opened);
 
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
@@ -1669,6 +1672,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 return;
             }
 
+            IReadOnlyDictionary<string, string> bundleEnv = new Dictionary<string, string>();
+            if (entry.Bundle is { } manifest)
+            {
+                bundleEnv = Crosspose.Core.Bundles.BundleSecrets.WriteTo(manifest, deploymentPath);
+                _logStore.Write($"[bundle] {manifest.Name}: secrets ready ({manifest.Secrets.Count})");
+                var notSignedIn = await Crosspose.Core.Bundles.BundleRunner.SignInAsync(manifest, _doctorRunner, _logger, Directory.GetFiles(deploymentPath, "*.windows.yml").Length > 0);
+                if (notSignedIn.Count > 0)
+                {
+                    MessageBox.Show(this, $"Sign in to {string.Join(", ", notSignedIn)} first (for Azure Container Registry: run 'az login'), then choose Deploy again.", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
             // Don't pass ProjectName — let ComposeProjectLoader derive it from the
             // deployment directory name. This ensures consistent naming between deploy
             // and subsequent Up actions.
@@ -1695,6 +1711,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
 
             var failures = CollectComposeFailures(result);
+            var hookNote = string.Empty;
+            if (failures.Count == 0 && entry.Bundle is { } withHooks && withHooks.Hooks.PostUp.Count > 0)
+            {
+                var hookRunner = new ProcessRunner(_loggerFactory.CreateLogger<ProcessRunner>()) { OutputHandler = line => Dispatcher.InvokeAsync(() => { _logStore.Write(line); OnPropertyChanged(nameof(LogOutput)); }) };
+                _logStore.Write($"[bundle] running {withHooks.Hooks.PostUp.Count} post-up step(s)");
+                var hooks = await Crosspose.Core.Bundles.BundleRunner.RunPostUpAsync(withHooks, bundleEnv, hookRunner, _logger);
+                foreach (var h in hooks) _logStore.Write($"[bundle] {h.Name}: {(h.Succeeded ? "passed" : $"failed (exit {h.ExitCode})")}");
+                OnPropertyChanged(nameof(LogOutput));
+                var failed = hooks.FirstOrDefault(h => !h.Succeeded);
+                if (failed is not null || hooks.Count < withHooks.Hooks.PostUp.Count) failures.Add($"Post-up step '{failed?.Name}' failed. See Logs.");
+                else hookNote = $" {hooks.Count} post-up step(s) passed.";
+            }
             if (failures.Count > 0)
             {
                 var separator = Environment.NewLine + Environment.NewLine;
@@ -1703,7 +1731,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
             else
             {
-                MessageBox.Show(this, $"Deployment '{entry.Name}' prepared and launched successfully.", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, $"Deployment '{entry.Name}' prepared and launched successfully.{hookNote}", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Information);
             }
 
             // Navigate to Projects view so the user can see the running deployment
@@ -2149,7 +2177,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var request = new DefinitionDeploymentRequest
         {
             BaseDirectory = CrossposeEnvironment.DeploymentDirectory,
-            ProjectName = DefinitionDeploymentService.ProjectNameFromBundle(entry.FullPath),
+            ProjectName = entry.Bundle?.Name ?? DefinitionDeploymentService.ProjectNameFromBundle(entry.FullPath),
             ChartVersion = entry.Version,
             SourcePath = entry.FullPath,
             ReplaceExisting = true
@@ -2395,6 +2423,57 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         OnPropertyChanged(nameof(LogOutput));
+    }
+
+    private readonly List<ProjectEntry> _openedBundles = new();
+
+    /// <summary>Adds a bundle folder (crosspose-bundle.yml, or just compose files) to Compose Bundles.</summary>
+    private ProjectEntry? OpenBundle(string folder, bool select = true)
+    {
+        var root = Crosspose.Core.Bundles.BundleManifest.FindRoot(folder, 0) ?? folder;
+        var manifest = Crosspose.Core.Bundles.BundleManifest.Load(root);
+        var compose = manifest?.ComposeDirectory ?? root;
+        if (!Directory.Exists(compose) || Directory.GetFiles(compose, "docker-compose*.yml").Length == 0)
+        {
+            _logger.LogWarning("event=gui.bundle.no_compose folder={Folder}", compose);
+            MessageBox.Show(this, $"No docker-compose files found in {compose}.", "Crosspose", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
+        _openedBundles.RemoveAll(b => b.FullPath.Equals(compose, StringComparison.OrdinalIgnoreCase));
+        var entry = new ProjectEntry
+        {
+            Name = manifest?.Name ?? new DirectoryInfo(root).Name,
+            Version = manifest?.Version ?? DefinitionDeploymentService.ChartVersionIn(compose) ?? string.Empty,
+            Created = Directory.GetLastWriteTime(compose).ToString("g"),
+            FullPath = compose,
+            LastWriteTime = Directory.GetLastWriteTime(compose),
+            FileCount = Directory.GetFiles(compose, "docker-compose*.yml").Length,
+            Bundle = manifest
+        };
+        _openedBundles.Add(entry);
+        _logger.LogInformation("event=gui.bundle.opened name={Name} compose={Compose} manifest={HasManifest}", entry.Name, compose, manifest is not null);
+        if (select) _ = ShowOpenedBundleAsync(entry);
+        return entry;
+    }
+
+    private async Task ShowOpenedBundleAsync(ProjectEntry entry)
+    {
+        SidebarSetup.SelectedItem = SidebarBundlesItem;
+        await RefreshCurrentViewAsync(true);
+        var match = Projects.FirstOrDefault(p => p.FullPath.Equals(entry.FullPath, StringComparison.OrdinalIgnoreCase));
+        if (match is not null) { ProjectsListView.SelectedItem = match; _selectedProjectEntry = match; UpdateProjectButtons(); }
+        var distros = await _doctorRunner.RunAsync("wsl", "-l -q");
+        if (!distros.StandardOutput.Replace("\0", string.Empty).Contains(CrossposeEnvironment.WslDistro, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation("event=gui.bundle.host_not_ready distro={Distro} action=open_doctor", CrossposeEnvironment.WslDistro);
+            OnDoctorClick(this, new RoutedEventArgs());
+        }
+    }
+
+    private void OnOpenBundleClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Open a bundle folder (crosspose-bundle.yml or docker-compose files)" };
+        if (dlg.ShowDialog(this) == true) OpenBundle(dlg.FolderName);
     }
 
     private void OnDoctorClick(object sender, RoutedEventArgs e)
@@ -2902,6 +2981,8 @@ public class VolumeRow : INotifyPropertyChanged
 
 public class ProjectEntry
 {
+    /// <summary>Set for a bundle folder opened with --bundle or File &gt; Open Bundle Folder.</summary>
+    public Crosspose.Core.Bundles.BundleManifest? Bundle { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
     public string Created { get; set; } = string.Empty;
