@@ -175,6 +175,9 @@ The bundle shows in **Compose Bundles**. If the crosspose WSL distro is missing,
 The project name is `name`, so **Projects** shows the stack's status and **Down** works on it whichever way it
 started.
 
+From the command line, `crosspose deploy <bundle folder>` does the same, and `crosspose down --dir <bundle folder>`
+removes the stack.
+
 ```yaml
 name: demo-stack            # project name
 version: 1.2.3              # shown in the Version column

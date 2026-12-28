@@ -161,6 +161,7 @@ static void PrintUsage()
     Console.WriteLine("  deployments [list]                   List deployed projects.");
     Console.WriteLine("  deploy <bundle> [--project <name>] [--new]");
     Console.WriteLine("                                       Deploy a bundle; replaces the chart's existing project (dev mounts kept) unless --new.");
+    Console.WriteLine("                                       A folder with crosspose-bundle.yml is also signed in and started (--no-up to skip).");
     Console.WriteLine("  remove --dir <path>                  Delete a deployment directory.");
     Console.WriteLine();
     Console.WriteLine("Helm charts:");
@@ -682,6 +683,7 @@ async Task<int> DeployAsync(string[] opts)
     string? project = null;
     string? version = null;
     var newCopy = false;
+    var noUp = false;
     while (q.Count > 0)
     {
         var t = q.Dequeue();
@@ -690,6 +692,7 @@ async Task<int> DeployAsync(string[] opts)
             case "--project": project = q.Count > 0 ? q.Dequeue() : project; break;
             case "--version": version = q.Count > 0 ? q.Dequeue() : version; break;
             case "--new": newCopy = true; break;
+            case "--no-up": noUp = true; break;
             default:
                 if (source is null && !t.StartsWith("--")) source = t;
                 break;
@@ -708,6 +711,8 @@ async Task<int> DeployAsync(string[] opts)
         return 1;
     }
     var replace = !newCopy;
+    if (Directory.Exists(fullSource) && Crosspose.Core.Bundles.BundleManifest.Load(fullSource) is { } manifest)
+        return await DeployBundleAsync(manifest, version, noUp);
     if (string.IsNullOrWhiteSpace(project))
         project = DefinitionDeploymentService.ProjectNameFromBundle(fullSource);
     try
@@ -727,6 +732,55 @@ async Task<int> DeployAsync(string[] opts)
     catch (Exception ex)
     {
         logger.LogError(ex, "Deploy failed.");
+        Console.WriteLine($"Deploy failed: {ex.Message}");
+        return 1;
+    }
+}
+
+async Task<int> DeployBundleAsync(Crosspose.Core.Bundles.BundleManifest manifest, string? version, bool noUp)
+{
+    try
+    {
+        var prepared = await new DefinitionDeploymentService().PrepareAsync(new DefinitionDeploymentRequest
+        {
+            SourcePath = manifest.ComposeDirectory,
+            BaseDirectory = CrossposeEnvironment.DeploymentDirectory,
+            ProjectName = manifest.Name,
+            ChartVersion = version ?? manifest.Version,
+            ReplaceExisting = true
+        });
+        var target = prepared.TargetPath;
+        var env = Crosspose.Core.Bundles.BundleSecrets.WriteTo(manifest, target);
+        Console.WriteLine($"Deployed {manifest.Name} to: {target}");
+        var missing = await Crosspose.Core.Bundles.BundleRunner.SignInAsync(manifest, processRunner, logger, Directory.GetFiles(target, "*.windows.yml").Length > 0);
+        if (missing.Count > 0)
+        {
+            Console.WriteLine($"Sign in to {string.Join(", ", missing)} first (for Azure Container Registry: run 'az login'), then run deploy again.");
+            return 1;
+        }
+        if (noUp) return 0;
+
+        var hookRunner = new ProcessRunner(loggerFactory.CreateLogger<ProcessRunner>()) { OutputHandler = line => Console.WriteLine(Crosspose.Core.Bundles.BundleRunner.Mask(line, env)) };
+        if (manifest.Deploy is not null)
+        {
+            var d = await Crosspose.Core.Bundles.BundleRunner.RunDeployAsync(manifest, env, hookRunner, logger);
+            if (!d.Succeeded) { Console.WriteLine($"Deploy step '{d.Name}' failed (exit {d.ExitCode})."); return 1; }
+        }
+        else
+        {
+            var up = await RunComposeAsync(new ComposeOptions { Action = ComposeAction.Up, Directory = target, Detached = true });
+            if (up != 0) return up;
+        }
+
+        var hooks = await Crosspose.Core.Bundles.BundleRunner.RunPostUpAsync(manifest, env, hookRunner, logger);
+        foreach (var h in hooks) Console.WriteLine($"{h.Name}: {(h.Succeeded ? "passed" : $"failed (exit {h.ExitCode})")}");
+        if (hooks.Count < manifest.Hooks.PostUp.Count || hooks.Any(h => !h.Succeeded)) return 1;
+        Console.WriteLine($"Stop it with: crosspose down --dir \"{target}\"");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "event=cli.bundle.deploy_failed bundle={Bundle}", manifest.Root);
         Console.WriteLine($"Deploy failed: {ex.Message}");
         return 1;
     }

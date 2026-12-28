@@ -94,8 +94,9 @@ public static class ComposeProjectLoader
             if (linux.Count > 0) linux.AddRange(infra.Where(f => !linux.Contains(f)));
         }
 
+        var bundleName = Directory.Exists(path) ? Bundles.BundleManifest.Load(Path.GetFullPath(path))?.Name : null;
         var projectName = SanitizeComposeProjectName(
-            Path.GetFileName(resolvedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
+            bundleName ?? Path.GetFileName(resolvedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
 
         return new ComposeProjectLayout(resolvedPath, projectName, windows, linux, cleanup);
     }

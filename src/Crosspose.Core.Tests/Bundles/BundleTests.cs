@@ -167,4 +167,16 @@ public class BundleTests : IDisposable
         Assert.True(r.Succeeded, $"exit {r.ExitCode}");
         Assert.Equal("deploy", r.Name);
     }
+    [Fact]
+    public void BundleRoot_UsesTheManifestNameAsProject_AndAppliesFilesInNameOrder()
+    {
+        Write();
+        File.WriteAllText(Path.Combine(_root, "compose", "docker-compose.zz-lock.linux.yml"), "services: {}");
+        File.WriteAllText(Path.Combine(_root, "compose", "docker-compose.platform.linux.yml"), "services: {}");
+
+        using var layout = Crosspose.Core.Orchestration.ComposeProjectLoader.Load(_root);
+
+        Assert.Equal("demo-stack", layout.ProjectName);
+        Assert.Equal(new[] { "docker-compose.platform.linux.yml", "docker-compose.zz-lock.linux.yml" }, layout.LinuxFiles.Select(f => Path.GetFileName(f.FullPath)));
+    }
 }
