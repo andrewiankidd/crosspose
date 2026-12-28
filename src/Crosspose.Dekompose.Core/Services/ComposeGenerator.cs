@@ -259,6 +259,15 @@ public sealed class ComposeGenerator
             report["infraResources"] = infraSummary;
         }
 
+        // Pinned Windows ports (host port = container port) are published on every host address; no reverse proxy may listen there.
+        var pinnedWindowsPorts = byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs))
+            .Where(s => _windowsServiceNames.Contains(s.Name))
+            .SelectMany(s => s.Ports)
+            .Select(p => p.Split(':'))
+            .Where(p => p.Length == 2 && p[0] == p[1] && int.TryParse(p[0], out _))
+            .Select(p => int.Parse(p[0]))
+            .ToHashSet();
+
         // Register port proxy requirements for cross-OS app service ports.
         foreach (var (svcName, hostPort) in servicePortMap)
         {
@@ -284,7 +293,7 @@ public sealed class ComposeGenerator
                     // is already published on every host address, the WSL one included, and a proxy on it would block that publish.
                     if (_windowsServiceNames.Contains(svcName) && hp != cp)
                     {
-                        runtimeContext.RegisterReversePortProxyPort(cp, hp);
+                        if (!pinnedWindowsPorts.Contains(cp)) runtimeContext.RegisterReversePortProxyPort(cp, hp);
                         runtimeContext.RegisterReversePortProxyPort(hp, hp);
                     }
                 }

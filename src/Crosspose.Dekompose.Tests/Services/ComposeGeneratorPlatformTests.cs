@@ -633,9 +633,10 @@ public class ComposeGeneratorPlatformTests : IDisposable
     {
         var rule = new DekomposeRuleSet { Match = "*", HostNames = { ["api-api"] = "api.localhost:8089" } };
 
-        var outDir = await RunWithRules(Workload("api", "windows", 80) + "\n---\n" + Workload("worker", "linux", 8080), rule);
+        var outDir = await RunWithRules(Workload("api", "windows", 80) + "\n---\n" + Workload("web", "windows", 8089) + "\n---\n" + Workload("worker", "linux", 8080), rule);
 
         var report = File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")).Replace("\r\n", "\n");
+        Assert.Contains("port: 80\n", report);
         Assert.Contains("reversePortProxyRequirements", report);
         Assert.DoesNotContain("port: 8089", report);
     }
