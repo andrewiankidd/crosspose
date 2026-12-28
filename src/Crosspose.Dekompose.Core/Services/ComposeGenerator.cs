@@ -280,8 +280,9 @@ public sealed class ComposeGenerator
                     if (_windowsServiceNames.Count > 0 && _linuxServiceNames.Contains(svcName))
                         runtimeContext.RegisterPortProxyPorts(new[] { portSpec, $"{hp}:{hp}" });
 
-                    // Reverse: Windows services need WSL host proxies (Linux → Windows)
-                    if (_windowsServiceNames.Contains(svcName))
+                    // Reverse: Windows services need WSL host proxies (Linux → Windows). A pinned port (host port = container port)
+                    // is already published on every host address, the WSL one included, and a proxy on it would block that publish.
+                    if (_windowsServiceNames.Contains(svcName) && hp != cp)
                     {
                         runtimeContext.RegisterReversePortProxyPort(cp, hp);
                         runtimeContext.RegisterReversePortProxyPort(hp, hp);

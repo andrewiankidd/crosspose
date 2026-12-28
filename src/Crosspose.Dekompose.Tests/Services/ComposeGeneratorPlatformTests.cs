@@ -628,6 +628,18 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Assert.DoesNotContain("api.localhost:8089", api);
     }
 
+    [Fact]
+    public async Task HostNames_PinnedWindowsPort_GetsNoReverseProxyOnThatPort()
+    {
+        var rule = new DekomposeRuleSet { Match = "*", HostNames = { ["api-api"] = "api.localhost:8089" } };
+
+        var outDir = await RunWithRules(Workload("api", "windows", 80) + "\n---\n" + Workload("worker", "linux", 8080), rule);
+
+        var report = File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")).Replace("\r\n", "\n");
+        Assert.Contains("reversePortProxyRequirements", report);
+        Assert.DoesNotContain("port: 8089", report);
+    }
+
     [Theory]
     [InlineData("reports.localhost", "reports.localhost", null)]
     [InlineData("reports.localhost:8089", "reports.localhost", 8089)]
