@@ -18,6 +18,8 @@ public sealed class BundleManifest
     public List<string> Registries { get; set; } = new();
     public List<BundleSecret> Secrets { get; set; } = new();
     public BundleHooks Hooks { get; set; } = new();
+    /// <summary>Runs in place of crosspose's own compose up when set, from the bundle root with the bundle's environment.</summary>
+    public BundleHook? Deploy { get; set; }
 
     /// <summary>The bundle root this manifest was read from.</summary>
     [YamlIgnore] public string Root { get; set; } = string.Empty;
@@ -67,7 +69,7 @@ public sealed class BundleSecret
     public int Length { get; set; } = 24;
     /// <summary>Certificate subject for generate: self-signed-pfx.</summary>
     public string Subject { get; set; } = "CN=localhost";
-    /// <summary>Environment variable holding the pfx password; generated when the bundle doesn't set it.</summary>
+    /// <summary>Optional environment variable holding the pfx password; without it the pfx has none.</summary>
     public string? PasswordEnv { get; set; }
 }
 

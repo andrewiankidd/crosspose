@@ -62,30 +62,50 @@ public static class BundleRunner
         var results = new List<HookResult>();
         foreach (var hook in m.Hooks.PostUp)
         {
-            var script = Path.GetFullPath(Path.Combine(m.Root, hook.Run));
-            if (!script.StartsWith(m.Root, StringComparison.OrdinalIgnoreCase) || !File.Exists(script))
-            {
-                logger.LogWarning("event=bundle.hook.missing hook={Hook} run={Run}", hook.Name, hook.Run);
-                results.Add(new HookResult(hook.Name, false, -1));
-                break;
-            }
-            var (command, arguments, environment) = await BuildAsync(hook, script, env, runner, ct);
-            logger.LogInformation("event=bundle.hook.start hook={Hook} command={Command}", hook.Name, command);
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromMinutes(Math.Max(1, hook.TimeoutMinutes)));
-            ProcessResult r;
-            try { r = await runner.RunAsync(command, arguments, environment, m.Root, cancellationToken: cts.Token); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                logger.LogWarning("event=bundle.hook.timeout hook={Hook} minutes={Minutes}", hook.Name, hook.TimeoutMinutes);
-                results.Add(new HookResult(hook.Name, false, -1));
-                break;
-            }
-            logger.LogInformation("event=bundle.hook.done hook={Hook} exit={Exit}", hook.Name, r.ExitCode);
-            results.Add(new HookResult(hook.Name, r.IsSuccess, r.ExitCode));
-            if (!r.IsSuccess) break;
+            var r = await RunHookAsync(m, hook, env, runner, logger, ct);
+            results.Add(r);
+            if (!r.Succeeded) break;
         }
         return results;
+    }
+
+    /// <summary>Runs the bundle's deploy step, which replaces crosspose's own compose up.</summary>
+    public static Task<HookResult> RunDeployAsync(BundleManifest m, IReadOnlyDictionary<string, string> env, ProcessRunner runner, ILogger logger, CancellationToken ct = default) =>
+        m.Deploy is { } deploy
+            ? RunHookAsync(m, string.IsNullOrWhiteSpace(deploy.Name) ? With(deploy, "deploy") : deploy, env, runner, logger, ct)
+            : throw new InvalidOperationException("event=bundle.deploy.not_set");
+
+    private static BundleHook With(BundleHook h, string name) => new() { Name = name, Run = h.Run, Args = h.Args, Shell = h.Shell, TimeoutMinutes = h.TimeoutMinutes };
+
+    private static async Task<HookResult> RunHookAsync(BundleManifest m, BundleHook hook, IReadOnlyDictionary<string, string> env, ProcessRunner runner, ILogger logger, CancellationToken ct)
+    {
+        var script = Path.GetFullPath(Path.Combine(m.Root, hook.Run));
+        if (!script.StartsWith(m.Root, StringComparison.OrdinalIgnoreCase) || !File.Exists(script))
+        {
+            logger.LogWarning("event=bundle.hook.missing hook={Hook} run={Run}", hook.Name, hook.Run);
+            return new HookResult(hook.Name, false, -1);
+        }
+        var (command, arguments, environment) = await BuildAsync(hook, script, env, runner, ct);
+        logger.LogInformation("event=bundle.hook.start hook={Hook} command={Command}", hook.Name, command);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(Math.Max(1, hook.TimeoutMinutes)));
+        ProcessResult r;
+        try { r = await runner.RunAsync(command, arguments, environment, m.Root, cancellationToken: cts.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("event=bundle.hook.timeout hook={Hook} minutes={Minutes}", hook.Name, hook.TimeoutMinutes);
+            return new HookResult(hook.Name, false, -1);
+        }
+        logger.LogInformation("event=bundle.hook.done hook={Hook} exit={Exit}", hook.Name, r.ExitCode);
+        return new HookResult(hook.Name, r.IsSuccess, r.ExitCode);
+    }
+
+    /// <summary>Replaces every secret value in a line of output with ***.</summary>
+    public static string Mask(string line, IReadOnlyDictionary<string, string> env)
+    {
+        foreach (var v in env.Values.Where(v => v.Length >= 4).OrderByDescending(v => v.Length))
+            line = line.Replace(v, "***", StringComparison.Ordinal);
+        return line;
     }
 
     private static async Task<(string, string, IReadOnlyDictionary<string, string>)> BuildAsync(BundleHook hook, string script, IReadOnlyDictionary<string, string> env, ProcessRunner runner, CancellationToken ct)

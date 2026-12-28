@@ -1686,19 +1686,42 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
             }
 
-            // Don't pass ProjectName — let ComposeProjectLoader derive it from the
-            // deployment directory name. This ensures consistent naming between deploy
-            // and subsequent Up actions.
-            var request = new ComposeExecutionRequest(
-                deploymentPath,
-                ComposeAction.Up,
-                Detached: true);
+            var hookRunner = new ProcessRunner(_loggerFactory.CreateLogger<ProcessRunner>())
+            {
+                OutputHandler = line => Dispatcher.InvokeAsync(() => { _logStore.Write(Crosspose.Core.Bundles.BundleRunner.Mask(line, bundleEnv)); OnPropertyChanged(nameof(LogOutput)); })
+            };
+            List<string> failures;
+            string label;
+            if (entry.Bundle is { Deploy: not null } deployBundle)
+            {
+                _logStore.Write($"[bundle] {deployBundle.Name}: running its deploy step in place of compose up");
+                OnPropertyChanged(nameof(LogOutput));
+                var deployed = await Crosspose.Core.Bundles.BundleRunner.RunDeployAsync(deployBundle, bundleEnv, hookRunner, _logger);
+                _logStore.Write($"[bundle] {deployed.Name}: {(deployed.Succeeded ? "passed" : $"failed (exit {deployed.ExitCode})")}");
+                OnPropertyChanged(nameof(LogOutput));
+                failures = deployed.Succeeded ? new List<string>() : new List<string> { $"Deploy step '{deployed.Name}' failed (exit {deployed.ExitCode}). See Logs." };
+                label = $"deploy @ {DateTime.Now:t}";
+            }
+            else
+            {
+                // Don't pass ProjectName — let ComposeProjectLoader derive it from the
+                // deployment directory name. This ensures consistent naming between deploy
+                // and subsequent Up actions.
+                var request = new ComposeExecutionRequest(
+                    deploymentPath,
+                    ComposeAction.Up,
+                    Detached: true);
 
-            var result = await _composeOrchestrator.ExecuteAsync(request);
-            AppendComposeLog(result);
+                var result = await _composeOrchestrator.ExecuteAsync(request);
+                AppendComposeLog(result);
+                if (result.PortProxyFixRequired)
+                {
+                    LaunchDoctorElevatedForAutoFix();
+                }
+                failures = CollectComposeFailures(result);
+                label = $"up @ {DateTime.Now:t}";
+            }
 
-            // Update deployment metadata with the actual action (not just "Prepared")
-            var label = $"up @ {DateTime.Now:t}";
             DeploymentMetadataStore.Update(deploymentPath, metadata =>
             {
                 metadata.LastAction = label;
@@ -1706,16 +1729,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 metadata.ChartVersion = entry.Version;
             });
 
-            if (result.PortProxyFixRequired)
-            {
-                LaunchDoctorElevatedForAutoFix();
-            }
-
-            var failures = CollectComposeFailures(result);
             var hookNote = string.Empty;
             if (failures.Count == 0 && entry.Bundle is { } withHooks && withHooks.Hooks.PostUp.Count > 0)
             {
-                var hookRunner = new ProcessRunner(_loggerFactory.CreateLogger<ProcessRunner>()) { OutputHandler = line => Dispatcher.InvokeAsync(() => { _logStore.Write(line); OnPropertyChanged(nameof(LogOutput)); }) };
                 _logStore.Write($"[bundle] running {withHooks.Hooks.PostUp.Count} post-up step(s)");
                 var hooks = await Crosspose.Core.Bundles.BundleRunner.RunPostUpAsync(withHooks, bundleEnv, hookRunner, _logger);
                 foreach (var h in hooks) _logStore.Write($"[bundle] {h.Name}: {(h.Succeeded ? "passed" : $"failed (exit {h.ExitCode})")}");

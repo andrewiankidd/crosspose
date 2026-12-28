@@ -125,7 +125,7 @@ public static class ComposeProjectLoader
 
 private static IEnumerable<ComposeFileEntry> EnumerateComposeFiles(string directory)
     {
-        var files = Directory.GetFiles(directory, "docker-compose.*.yml", SearchOption.TopDirectoryOnly);
+        var files = Directory.GetFiles(directory, "docker-compose.*.yml", SearchOption.TopDirectoryOnly).Order(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
             var name = Path.GetFileNameWithoutExtension(file);

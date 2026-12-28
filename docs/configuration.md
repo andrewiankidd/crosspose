@@ -165,10 +165,15 @@ The bundle shows in **Compose Bundles**. If the crosspose WSL distro is missing,
 1. signs podman (and docker, for Windows compose files) in to each `registries` entry not signed in yet; Azure
    Container Registry hosts use `az acr login --expose-token`, so run `az login` first;
 2. generates the `secrets` once per bundle folder (kept in `.crosspose/state`), copies the files into the project
-   and writes the environment values to the project's `.env`, which compose reads;
-3. starts the stack;
+   and writes the environment values to the project's `.env`, which compose reads; a file the bundle already ships
+   at that path is kept as it is;
+3. starts the stack: runs the `deploy` step when the bundle has one, otherwise compose up on the compose files in
+   name order;
 4. runs the `hooks.postUp` steps in order from the bundle root, with the generated environment, and shows their output
-   in **Logs**.
+   in **Logs**. Secret values in that output show as `***`.
+
+The project name is `name`, so **Projects** shows the stack's status and **Down** works on it whichever way it
+started.
 
 ```yaml
 name: demo-stack            # project name
@@ -179,12 +184,17 @@ secrets:
   - file: secrets/ids.pfx   # relative to the compose folder
     generate: self-signed-pfx
     subject: CN=localhost
-    passwordEnv: IDS_CERT_PASSWORD   # generated and added to the environment
+    passwordEnv: IDS_CERT_PASSWORD   # optional: generated and added to the environment; without it, no password
   - file: secrets/flags.txt
     generate: text
     value: "# local feature flags"
   - env: DB_PASSWORD
-    generate: password      # upper, lower, digit and one of _-. ; length defaults to 24
+    generate: password      # upper, lower, digit and one of _-. ; at least 20, defaults to 24
+deploy:                     # optional: runs in place of compose up, same keys as a hook
+  run: start.ps1
+  args: [-NonInteractive]
+  shell: pwsh
+  timeoutMinutes: 90
 hooks:
   postUp:
     - name: Seed

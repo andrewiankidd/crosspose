@@ -32,7 +32,7 @@ public static class BundleSecrets
             }
             if (string.IsNullOrWhiteSpace(s.File)) continue;
             var stored = StoredFile(m, s.File!);
-            if (File.Exists(stored)) continue;
+            if (File.Exists(stored) || File.Exists(Path.Combine(m.ComposeDirectory, Relative(s.File!)))) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
             switch (kind)
             {
@@ -66,8 +66,10 @@ public static class BundleSecrets
         foreach (var s in m.Secrets.Where(s => !string.IsNullOrWhiteSpace(s.File)))
         {
             var target = Path.Combine(deploymentDirectory, Relative(s.File!));
+            var stored = StoredFile(m, s.File!);
+            if (File.Exists(target) && !File.Exists(stored)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(StoredFile(m, s.File!), target, overwrite: true);
+            File.Copy(stored, target, overwrite: true);
         }
         if (env.Count > 0)
         {
@@ -88,11 +90,11 @@ public static class BundleSecrets
 
     private static string Quote(string v) => v.IndexOfAny(new[] { ' ', '#', '"', '\'', '$', '\n' }) >= 0 ? "'" + v.Replace("'", "") + "'" : v;
 
-    /// <summary>Letters, digits and one symbol from each class, so it satisfies SQL Server-style complexity rules.</summary>
+    /// <summary>At least 20 characters with upper, lower, digit and symbol, so it satisfies SQL Server-style complexity rules.</summary>
     public static string Password(int length)
     {
         const string lower = "abcdefghijkmnopqrstuvwxyz", upper = "ABCDEFGHJKLMNPQRSTUVWXYZ", digits = "23456789", symbols = "_-.";
-        length = Math.Max(length, 12);
+        length = Math.Max(length, 20);
         var all = lower + upper + digits;
         var chars = new char[length];
         chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];

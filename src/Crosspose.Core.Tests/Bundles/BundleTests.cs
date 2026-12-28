@@ -91,17 +91,6 @@ public class BundleTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => BundleSecrets.WriteTo(m, _root));
     }
 
-    [Fact]
-    public void Password_HasEveryCharacterClass()
-    {
-        var p = BundleSecrets.Password(16);
-        Assert.Equal(16, p.Length);
-        Assert.Contains(p, char.IsUpper);
-        Assert.Contains(p, char.IsLower);
-        Assert.Contains(p, char.IsDigit);
-        Assert.Contains(p, c => "_-.".Contains(c));
-    }
-
     [Theory]
     [InlineData(@"C:\b\scripts\x.sh", "/mnt/c/b/scripts/x.sh")]
     [InlineData(@"D:\x", "/mnt/d/x")]
@@ -109,5 +98,73 @@ public class BundleTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return;
         Assert.Equal(wsl, BundleRunner.ToWslPath(win));
+    }
+    [Fact]
+    public void Deploy_IsOptionalAndParsed()
+    {
+        Assert.Null(Write().Deploy);
+        File.WriteAllText(Path.Combine(_root, BundleManifest.FileName), """
+            name: review-stack
+            deploy:
+              run: start.ps1
+              args: [-NonInteractive, -Step, "Seed,Up"]
+              shell: pwsh
+              timeoutMinutes: 90
+            """);
+        var d = BundleManifest.Load(_root)!.Deploy!;
+        Assert.Equal("start.ps1", d.Run);
+        Assert.Equal(new[] { "-NonInteractive", "-Step", "Seed,Up" }, d.Args);
+        Assert.Equal(90, d.TimeoutMinutes);
+    }
+
+    [Fact]
+    public void Password_IsAtLeastTwentyWithEveryClass()
+    {
+        var p = BundleSecrets.Password(8);
+        Assert.True(p.Length >= 20);
+        Assert.Contains(p, char.IsUpper);
+        Assert.Contains(p, char.IsLower);
+        Assert.Contains(p, char.IsDigit);
+        Assert.Contains(p, c => "_-.".Contains(c));
+    }
+
+    [Fact]
+    public void Mask_HidesSecretValues()
+    {
+        var env = new Dictionary<string, string> { ["DB_PASSWORD"] = "Sup3r_Secret.Value" };
+        Assert.Equal("login with *** ok", BundleRunner.Mask("login with Sup3r_Secret.Value ok", env));
+    }
+
+    [Fact]
+    public void FileSecret_ShippedInTheBundleWins()
+    {
+        var m = Write();
+        var shipped = Path.Combine(_root, "compose", "secrets", "ids.pfx");
+        Directory.CreateDirectory(Path.GetDirectoryName(shipped)!);
+        File.WriteAllText(shipped, "shipped");
+        var deployment = Directory.CreateDirectory(Path.Combine(_root, "deployment")).FullName;
+        Directory.CreateDirectory(Path.Combine(deployment, "secrets"));
+        File.Copy(shipped, Path.Combine(deployment, "secrets", "ids.pfx"));
+
+        BundleSecrets.WriteTo(m, deployment);
+
+        Assert.Equal("shipped", File.ReadAllText(Path.Combine(deployment, "secrets", "ids.pfx")));
+        Assert.False(File.Exists(Path.Combine(BundleSecrets.StateDirectory(m), "files", "secrets", "ids.pfx")));
+    }
+
+    [Fact]
+    public async Task Deploy_RunsTheScriptWithTheBundleEnvironment()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        File.WriteAllText(Path.Combine(_root, "start.ps1"), "if ($env:DB_PASSWORD -ne 'abcdEFGH1234_') { exit 7 }; exit 0");
+        File.WriteAllText(Path.Combine(_root, BundleManifest.FileName), "name: x\ndeploy:\n  run: start.ps1\n  shell: powershell\n");
+        var m = BundleManifest.Load(_root)!;
+        var runner = new Crosspose.Core.Diagnostics.ProcessRunner(Microsoft.Extensions.Logging.Abstractions.NullLogger<Crosspose.Core.Diagnostics.ProcessRunner>.Instance);
+        var env = new Dictionary<string, string> { ["DB_PASSWORD"] = "abcdEFGH1234_" };
+
+        var r = await BundleRunner.RunDeployAsync(m, env, runner, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        Assert.True(r.Succeeded, $"exit {r.ExitCode}");
+        Assert.Equal("deploy", r.Name);
     }
 }
