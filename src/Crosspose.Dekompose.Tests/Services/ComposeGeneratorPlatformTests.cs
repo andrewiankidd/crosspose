@@ -49,6 +49,8 @@ public class ComposeGeneratorPlatformTests : IDisposable
             targetPort: {port}
         """;
 
+    private bool _resourceLimits;
+
     private async Task<(ConversionSummary Summary, string Report)> Run(params string[] workloadYaml)
     {
         var manifest = Path.Combine(_tempDir, "manifest.yaml");
@@ -56,7 +58,7 @@ public class ComposeGeneratorPlatformTests : IDisposable
         var outDir = Path.Combine(_tempDir, "out");
         Directory.CreateDirectory(outDir);
 
-        var generator = new ComposeGenerator(NullLogger<ComposeGenerator>.Instance);
+        var generator = new ComposeGenerator(NullLogger<ComposeGenerator>.Instance) { CarryResourceLimits = _resourceLimits };
         var summary = await generator.GenerateAsync(manifest, outDir, "test-net", false, true, Array.Empty<DekomposeRuleSet>(), CancellationToken.None);
 
         return (summary, File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")));
@@ -675,8 +677,9 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
-    public async Task ChartResourceLimits_BecomeComposeMemLimitReservationAndCpus()
+    public async Task ChartResourceLimits_WithResourceLimits_BecomeComposeMemLimitReservationAndCpus()
     {
+        _resourceLimits = true;
         var workload = Workload("api", "linux", 80).Replace(
             "        - containerPort: 80",
             "        - containerPort: 80\n        resources:\n          requests:\n            memory: 256Mi\n            cpu: 100m\n          limits:\n            memory: 1Gi\n            cpu: 1500m");
@@ -690,9 +693,11 @@ public class ComposeGeneratorPlatformTests : IDisposable
     }
 
     [Fact]
-    public async Task ChartWithoutResources_LeavesComposeUnlimited()
+    public async Task ChartResourceLimits_ByDefault_LeaveComposeUnlimited()
     {
-        await Run(Workload("api", "linux", 80));
+        await Run(Workload("api", "linux", 80).Replace(
+            "        - containerPort: 80",
+            "        - containerPort: 80\n        resources:\n          limits:\n            memory: 1Gi\n            cpu: 1500m"));
 
         var compose = File.ReadAllText(Directory.GetFiles(Path.Combine(_tempDir, "out"), "docker-compose.api.linux.yml").Single());
         Assert.DoesNotContain("mem_limit", compose);

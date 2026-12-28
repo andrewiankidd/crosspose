@@ -9,6 +9,7 @@ public partial class App : Application
     public static string? InitialValuesPath { get; private set; }
     public static string? InitialDekomposeConfigPath { get; private set; }
     public static List<string> ExtraValuesPaths { get; } = new();
+    public static bool ResourceLimits { get; private set; }
     public static string? InitialProfiles { get; private set; }
     public static string? InitialTargetOs { get; private set; }
     public static string? InitialRuntime { get; private set; }
@@ -72,6 +73,9 @@ public partial class App : Application
                     break;
                 case "--remap-ports":
                     remapPorts = true;
+                    break;
+                case "--resource-limits":
+                    ResourceLimits = true;
                     break;
                 case "--auto-run":
                     AutoRun = true;

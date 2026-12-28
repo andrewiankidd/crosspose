@@ -250,6 +250,7 @@ if (renderedManifestPath is null)
 
 // A Kubernetes bundle keeps the compose translation beside it: its resolved infra and secrets feed the cluster objects.
 var composeOutputDirectory = kubernetesRuntime ? Path.Combine(targetOutputDirectory, "_compose") : targetOutputDirectory;
+composeGenerator.CarryResourceLimits = options.ResourceLimits;
 var summary = await composeGenerator.GenerateAsync(
     renderedManifestPath,
     composeOutputDirectory,
@@ -382,6 +383,7 @@ static void PrintUsage()
     Console.WriteLine("  --compress           Also write a zip of the generated output (default: off).");
     Console.WriteLine("  --infra              Scaffold supporting infrastructure (e.g. MSSQL) and update dependent env vars.");
     Console.WriteLine("  --linux-only         Do not enable Windows containers when the chart has Windows workloads (exit code 2 instead).");
+    Console.WriteLine("  --resource-limits    Copy each container's chart resources into compose (mem_limit, mem_reservation, cpus).");
     Console.WriteLine("  --enable-windows     Accepted for compatibility; Windows containers are enabled automatically when the chart needs them.");
     Console.WriteLine("  --remap-ports        Remap in-cluster service URLs (service.default.svc) to localhost mappings.");
     Console.WriteLine("  --help               Show this help text.");
@@ -444,6 +446,9 @@ static DekomposeOptions ParseArgs(string[] args)
                 break;
             case "--remap-ports":
                 result.RemapServicePorts = true;
+                break;
+            case "--resource-limits":
+                result.ResourceLimits = true;
                 break;
             case "--help":
             case "-h":
@@ -590,6 +595,7 @@ internal sealed record DekomposeOptions
     public bool CompressOutput { get; set; }
     public bool IncludeInfraEstimates { get; set; }
     public bool RemapServicePorts { get; set; }
+    public bool ResourceLimits { get; set; }
     public bool EnableWindows { get; set; }
     public bool LinuxOnly { get; set; }
     public bool ShowHelp { get; set; }

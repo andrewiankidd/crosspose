@@ -13,7 +13,8 @@ public sealed record DekomposeCommandRequest(
     bool Compress = false,
     bool IncludeInfra = false,
     bool RemapPorts = false,
-    bool EnableWindows = false);
+    bool EnableWindows = false,
+    bool ResourceLimits = false);
 
 public static class DekomposeCommandLine
 {
@@ -66,6 +67,7 @@ public static class DekomposeCommandLine
         if (request.IncludeInfra) args.Add("--infra");
         if (request.RemapPorts) args.Add("--remap-ports");
         if (request.EnableWindows) args.Add("--enable-windows");
+        if (request.ResourceLimits) args.Add("--resource-limits");
         return string.Join(" ", args);
     }
 

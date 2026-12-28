@@ -22,6 +22,7 @@ dotnet run --project src/Crosspose.Dekompose.Cli -- --chart <path> [options]
 | `--compress` | Also write a `.zip` of the generated output (a Kubernetes bundle too, so the GUI lists it under Compose Bundles) |
 | `--infra` | Apply matched `dekompose.custom-rules` and emit infra compose files |
 | `--remap-ports` | Rewrite in-cluster service URLs to assigned host ports |
+| `--resource-limits` | Carry chart `resources` into compose `mem_limit`, `mem_reservation` and `cpus` (off by default) |
 
 ## Prerequisites
 - `helm` on PATH (v3+).

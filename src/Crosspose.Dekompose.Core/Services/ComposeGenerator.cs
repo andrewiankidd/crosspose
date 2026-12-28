@@ -1651,8 +1651,12 @@ public sealed class ComposeGenerator
         public Dictionary<string, object?> Resources { get; set; } = new();
     }
 
+    /// <summary>Carry each chart container's resources into its compose service (<c>--resource-limits</c>). Off by default: cloud sizes can be below what a local stack needs.</summary>
+    public bool CarryResourceLimits { get; set; }
+
     private Dictionary<string, object?> ResourcesFor(Dictionary<string, object?> container, string serviceName, string os)
     {
+        if (!CarryResourceLimits) return new();
         var skipped = new List<string>();
         var resources = ComposeResources.From(container.TryGetValue("resources", out var r) ? r : null, skipped);
         foreach (var value in skipped)

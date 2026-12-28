@@ -196,6 +196,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    private bool _resourceLimits = App.ResourceLimits;
+    public bool ResourceLimits
+    {
+        get => _resourceLimits;
+        set
+        {
+            _resourceLimits = value;
+            OnPropertyChanged(nameof(ResourceLimits));
+        }
+    }
+
     private bool _remapServicePorts;
     public bool RemapServicePorts
     {
@@ -965,7 +976,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Profiles,
             CompressOutput,
             IncludeInfraEstimates,
-            RemapServicePorts);
+            RemapServicePorts,
+            ResourceLimits: ResourceLimits);
         var args = $"run --project \"{dekomposeProj}\" -- {DekomposeCommandLine.Build(request)}";
         AppendLog($"[Dekompose] {Runtime} runtime: {DekomposeCommandLine.Build(request)}");
         try

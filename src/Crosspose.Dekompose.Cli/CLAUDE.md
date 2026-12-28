@@ -19,6 +19,7 @@ Thin CLI entry point for Dekompose. Parses args, reads chart metadata via `TryRe
 - `--compress` — zip the output and remove the folder (Kubernetes bundles included, via `CompressOutputFolder`).
 - `--infra` — scaffold supporting infrastructure.
 - `--remap-ports` — remap in-cluster service URLs to localhost.
+- `--resource-limits` — carry chart `resources` into compose limits (off by default).
 - `--help`, `--version`
 
 ## Dependencies

@@ -205,6 +205,11 @@
                               Margin="24,0,0,0"
                               IsChecked="{Binding RemapServicePorts, Mode=TwoWay}"
                               Foreground="{DynamicResource TextPrimary}" />
+                    <CheckBox Content="Resource Limits"
+                              Margin="24,0,0,0"
+                              ToolTip="Apply each container's chart memory and CPU limits"
+                              IsChecked="{Binding ResourceLimits, Mode=TwoWay}"
+                              Foreground="{DynamicResource TextPrimary}" />
                 </StackPanel>
                 <TextBlock Grid.Row="1"
                            Text="Render"

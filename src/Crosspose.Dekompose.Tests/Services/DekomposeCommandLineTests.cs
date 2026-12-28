@@ -9,9 +9,9 @@ public class DekomposeCommandLineTests
     {
         var args = DekomposeCommandLine.Build(new DekomposeCommandRequest(
             "oci://registry.test/charts/web", ["a.yaml", "b.yaml"], "C:/out",
-            ChartVersion: "1.2.3", DekomposeConfig: "d.yml", TargetOs: "linux", Profiles: " web,db ", Compress: true, IncludeInfra: true, RemapPorts: true));
+            ChartVersion: "1.2.3", DekomposeConfig: "d.yml", TargetOs: "linux", Profiles: " web,db ", Compress: true, IncludeInfra: true, RemapPorts: true, ResourceLimits: true));
 
-        Assert.Equal("--chart \"oci://registry.test/charts/web\" --values \"a.yaml\" --values \"b.yaml\" --output \"C:/out\" --chart-version \"1.2.3\" --dekompose-config \"d.yml\" --target-os linux --profile \"web,db\" --compress --infra --remap-ports", args);
+        Assert.Equal("--chart \"oci://registry.test/charts/web\" --values \"a.yaml\" --values \"b.yaml\" --output \"C:/out\" --chart-version \"1.2.3\" --dekompose-config \"d.yml\" --target-os linux --profile \"web,db\" --compress --infra --remap-ports --resource-limits", args);
     }
 
     [Fact]
