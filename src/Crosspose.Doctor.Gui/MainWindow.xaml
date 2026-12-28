@@ -46,8 +46,20 @@
                 <TextBlock Text="Crosspose Doctor" Foreground="{DynamicResource TextPrimary}" FontSize="20" VerticalAlignment="Center" />
             </DockPanel>
 
+            <StackPanel Grid.Row="1">
+            <Border x:Name="RestartBanner"
+                    Visibility="Collapsed"
+                    Background="{DynamicResource SidebarBackground}"
+                    BorderBrush="{DynamicResource BorderBrushColor}"
+                    BorderThickness="0,1,0,1"
+                    Padding="16,6">
+                <TextBlock Foreground="{DynamicResource TextMuted}"
+                           FontSize="12">
+                    <Run FontWeight="SemiBold" Foreground="{DynamicResource StatusWarningFill}">Restart Windows to finish.</Run>
+                    <Run>Windows needs a restart before these checks can pass. Restart, then open Doctor and choose Fix All again.</Run>
+                </TextBlock>
+            </Border>
             <Border x:Name="OfflineBanner"
-                    Grid.Row="1"
                     Visibility="Collapsed"
                     Background="{DynamicResource SidebarBackground}"
                     BorderBrush="{DynamicResource BorderBrushColor}"
@@ -59,6 +71,7 @@
                     <Run>Connectivity checks (Azure CLI, ACR auth) are suppressed.</Run>
                 </TextBlock>
             </Border>
+            </StackPanel>
 
             <ListView x:Name="ChecksList"
                       Grid.Row="2"

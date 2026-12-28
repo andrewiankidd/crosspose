@@ -112,7 +112,17 @@ public partial class FixAllWindow : Window
             AppendLine($"Failed checks   : {string.Join(", ", failed)}");
         }
 
-        Header.Text = failed.Count == 0
+        var restart = failed.Count > 0 && Crosspose.Doctor.Core.RebootState.IsPending();
+        if (restart)
+        {
+            AppendLine("");
+            AppendLine("Windows needs a restart to finish. Restart, then open Doctor and choose Fix All again.");
+            _loggerFactory.CreateLogger("crosspose.doctor").LogInformation("event=doctor.fixall.restart_required failed={Failed}", failed.Count);
+        }
+
+        Header.Text = restart
+            ? "Restart Windows, then open Doctor and choose Fix All again."
+            : failed.Count == 0
             ? $"All {succeeded} fix{(succeeded == 1 ? "" : "es")} completed successfully."
             : $"{succeeded} of {_fixable.Count} fix{(_fixable.Count == 1 ? "" : "es")} succeeded — {failed.Count} failed.";
 

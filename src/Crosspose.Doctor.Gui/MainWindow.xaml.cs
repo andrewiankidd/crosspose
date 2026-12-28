@@ -75,8 +75,12 @@ public partial class MainWindow : Window
             vm.IsSuccess = result.IsSuccessful;
             vm.IsFixEnabled = !result.IsSuccessful && check.CanFix;
             FixAllButton.IsEnabled = _items.Any(v => v.IsFixEnabled);
+            UpdateRestartBanner();
         });
     }
+
+    private void UpdateRestartBanner() =>
+        RestartBanner.Visibility = _items.Any(v => v.IsFixEnabled) && RebootState.IsPending() ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnAutoFixApplied(ICheckFix check, FixResult fix)
     {
@@ -157,6 +161,7 @@ public partial class MainWindow : Window
         }
 
         FixAllButton.IsEnabled = _items.Any(vm => vm.IsFixEnabled);
+        UpdateRestartBanner();
     }
 
     private void OnAboutClick(object sender, RoutedEventArgs e)
