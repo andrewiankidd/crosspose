@@ -259,6 +259,9 @@ public sealed class ComposeGenerator
             report["infraResources"] = infraSummary;
         }
 
+        var infraNames = runtimeContext.GetInfraPortMap().Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hasLinuxApps = _linuxServiceNames.Any(n => !infraNames.Contains(n));
+
         // Pinned Windows ports (host port = container port) are published on every host address; no reverse proxy may listen there.
         var pinnedWindowsPorts = byWorkload.Values.SelectMany(os => os.Values.SelectMany(svcs => svcs))
             .Where(s => _windowsServiceNames.Contains(s.Name))
@@ -291,7 +294,8 @@ public sealed class ComposeGenerator
 
                     // Reverse: Windows services need WSL host proxies (Linux → Windows). A pinned port (host port = container port)
                     // is already published on every host address, the WSL one included, and a proxy on it would block that publish.
-                    if (_windowsServiceNames.Contains(svcName) && hp != cp)
+                    // Only when a Linux service exists to call them: each rule holds its listen port on the host.
+                    if (hasLinuxApps && _windowsServiceNames.Contains(svcName) && hp != cp)
                     {
                         if (!pinnedWindowsPorts.Contains(cp)) runtimeContext.RegisterReversePortProxyPort(cp, hp);
                         runtimeContext.RegisterReversePortProxyPort(hp, hp);

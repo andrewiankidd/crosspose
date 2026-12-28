@@ -641,6 +641,15 @@ public class ComposeGeneratorPlatformTests : IDisposable
         Assert.DoesNotContain("port: 8089", report);
     }
 
+    [Fact]
+    public async Task WindowsOnlyApps_GetNoReverseProxies()
+    {
+        var outDir = await RunWithRules(AppWithSqlEnv("api", "windows") + "\n---\n" + Workload("web", "windows", 8080), MssqlBothOs("linux"));
+
+        Assert.NotEmpty(Directory.GetFiles(outDir, "docker-compose.mssql.*.yml"));
+        Assert.DoesNotContain("reversePortProxyRequirements", File.ReadAllText(Path.Combine(outDir, "conversion-report.yaml")));
+    }
+
     [Theory]
     [InlineData("reports.localhost", "reports.localhost", null)]
     [InlineData("reports.localhost:8089", "reports.localhost", 8089)]
