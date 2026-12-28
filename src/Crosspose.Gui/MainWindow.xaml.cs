@@ -1023,6 +1023,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             failures.Add(FormatComposeFailure(result.PodmanResult));
         }
+        if (failures.Count > 0) failures.AddRange(result.PortsInUse.Select(h => h.ToString()));
         return failures;
     }
 

@@ -19,4 +19,6 @@ public sealed record ComposeExecutionResult(PlatformCommandResult? DockerResult,
     /// The caller should re-run the fix with administrator rights (e.g. launch Doctor as admin).
     /// </summary>
     public bool PortProxyFixRequired { get; init; }
+
+    public IReadOnlyList<PortHolder> PortsInUse { get; init; } = [];
 }

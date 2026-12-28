@@ -94,6 +94,12 @@ public sealed class ComposeOrchestrator
             }
         }
 
+        IReadOnlyList<PortHolder> portsInUse = [];
+        if (request.Action == ComposeAction.Up)
+        {
+            portsInUse = await FindPortHoldersAsync(layout, effectiveProjectName, request.Platform, cancellationToken).ConfigureAwait(false);
+        }
+
         if (layout.WindowsFiles.Count > 0 && request.Platform is null or ComposePlatform.Docker)
         {
             dockerTask = RunComposeAsync(
@@ -161,8 +167,64 @@ public sealed class ComposeOrchestrator
 
         return new ComposeExecutionResult(dockerResult, podmanResult)
         {
-            PortProxyFixRequired = portProxyFixRequired
+            PortProxyFixRequired = portProxyFixRequired,
+            PortsInUse = portsInUse
         };
+    }
+
+    private async Task<IReadOnlyList<PortHolder>> FindPortHoldersAsync(ComposeProjectLayout layout, string projectName, ComposePlatform? platform, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var files = layout.WindowsFiles.Where(_ => platform is null or ComposePlatform.Docker)
+                .Concat(layout.LinuxFiles.Where(_ => platform is null or ComposePlatform.Podman));
+            var wanted = ComposeEndpoints.Describe(files.Select(f => System.IO.File.ReadAllText(f.FullPath)));
+            if (wanted.Count == 0) return [];
+
+            var running = new List<ContainerProcessInfo>();
+            foreach (var (runner, needed) in new[] { (_podmanRunner, layout.LinuxFiles.Count > 0), (_dockerRunner, layout.WindowsFiles.Count > 0) })
+            {
+                if (!needed) continue;
+                try { running.AddRange(await runner.GetContainersDetailedAsync(includeAll: false, cancellationToken).ConfigureAwait(false)); }
+                catch (Exception ex) { _logger.LogDebug(ex, "event=compose.port_check.list_failed"); }
+            }
+
+            var own = HostPortHolders.OwnPorts(running, projectName);
+            var holders = HostPortHolders.FromContainers(wanted, running, projectName);
+            if (OperatingSystem.IsWindows())
+            {
+                var listening = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(e => e.Port).ToHashSet();
+                var open = wanted.Where(w => listening.Contains(w.HostPort) && !own.Contains(w.HostPort) && holders.All(h => h.Port != w.HostPort))
+                    .GroupBy(w => w.HostPort).Select(g => g.First()).ToList();
+                if (open.Count > 0)
+                {
+                    var netstat = await _processRunner.RunAsync("netstat", "-ano -p TCP", cancellationToken: cancellationToken).ConfigureAwait(false);
+                    var pids = HostPortHolders.ParseNetstat(netstat.StandardOutput);
+                    foreach (var w in open)
+                    {
+                        if (!pids.TryGetValue(w.HostPort, out var pid)) { holders.Add(new PortHolder(w.HostPort, w.Service, "another program")); continue; }
+                        var tasklist = await _processRunner.RunAsync("tasklist", $"/FI \"PID eq {pid}\" /FO CSV /NH", cancellationToken: cancellationToken).ConfigureAwait(false);
+                        var name = HostPortHolders.ParseTasklistName(tasklist.StandardOutput) ?? "a process";
+                        var where = name.ToLowerInvariant() switch
+                        {
+                            "wslrelay.exe" => ", forwarding a program inside WSL",
+                            "com.docker.backend.exe" => ", a Docker Desktop container",
+                            _ => string.Empty
+                        };
+                        holders.Add(new PortHolder(w.HostPort, w.Service, $"{name} (pid {pid}{where})"));
+                    }
+                }
+            }
+
+            foreach (var h in holders)
+                _logger.LogWarning("event=compose.port_in_use project={Project} port={Port} service={Service} holder={Holder}", projectName, h.Port, h.Service, h.Holder);
+            return holders;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("event=compose.port_check_failed project={Project} error={Error}", projectName, ex.Message);
+            return [];
+        }
     }
 
     private void LogEndpoints(ComposeProjectLayout layout)
