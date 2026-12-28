@@ -9,6 +9,30 @@ public sealed record KubernetesPodStatus(string Name, string Workload, string Ph
     public bool IsReady => Containers > 0 && ReadyContainers == Containers;
     public bool IsCompleted => Phase == "Succeeded";
 
+    /// <summary>True when <paramref name="workload"/> is empty, names this pod's workload, or prefixes the pod name.</summary>
+    public bool MatchesWorkload(string? workload) =>
+        string.IsNullOrWhiteSpace(workload)
+        || Workload.Equals(workload, StringComparison.OrdinalIgnoreCase)
+        || Name.StartsWith(workload, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A <c>kubectl get pods</c>-style table with the workload column crosspose groups by.</summary>
+    public static string FormatTable(IEnumerable<KubernetesPodStatus> pods, DateTimeOffset now)
+    {
+        var rows = pods.Select(p => new[] { p.Workload, p.Name, p.Ready, p.Status, p.Restarts.ToString(System.Globalization.CultureInfo.InvariantCulture), Age(p.Started, now) }).ToList();
+        rows.Insert(0, ["WORKLOAD", "POD", "READY", "STATUS", "RESTARTS", "AGE"]);
+        var widths = Enumerable.Range(0, 6).Select(i => rows.Max(r => r[i].Length)).ToArray();
+        return string.Join(Environment.NewLine, rows.Select(r => string.Join("   ", r.Select((c, i) => i == 5 ? c : c.PadRight(widths[i]))).TrimEnd()));
+    }
+
+    private static string Age(DateTimeOffset? started, DateTimeOffset now)
+    {
+        if (started is null) return "-";
+        var age = now - started.Value;
+        if (age.TotalDays >= 1) return $"{(int)age.TotalDays}d{age.Hours}h";
+        if (age.TotalHours >= 1) return $"{(int)age.TotalHours}h{age.Minutes}m";
+        return age.TotalMinutes >= 1 ? $"{(int)age.TotalMinutes}m" : $"{Math.Max(0, (int)age.TotalSeconds)}s";
+    }
+
     /// <summary>Parses <c>kubectl get pods -o json</c>. Status follows kubectl: a waiting or terminated reason (CrashLoopBackOff, Completed) wins over the phase.</summary>
     public static IReadOnlyList<KubernetesPodStatus> Parse(string json) => Parse(json, null);
 

@@ -43,6 +43,8 @@ var remaining = args.Skip(1).ToArray();
 switch (command)
 {
     case "ps":
+        if (remaining.Any(a => a is "--dir" or "--directory"))
+            return await RunComposeAsync(ParseComposeArgs(new[] { "ps" }.Concat(remaining.Where(a => a is not ("-a" or "--all"))).ToArray()));
         var includeAll = remaining.Any(a => a is "-a" or "--all");
         await ListContainersAsync(includeAll);
         return 0;
@@ -334,12 +336,48 @@ async Task<int> RunKubernetesAsync(ComposeOptions composer)
         case ComposeAction.Restart:
             result = await kubernetes.RestartAsync(composer.Directory!);
             break;
+        case ComposeAction.Ps:
+        case ComposeAction.Logs:
+            return await KubernetesPodsAsync(kubernetes, composer);
         default:
-            logger.LogError("event=kubernetes.action_unsupported action={Action} A Kubernetes bundle supports up, down, start, stop and restart; use kubectl in the distro for the rest.", composer.Action.ToCommand());
+            logger.LogError("event=kubernetes.action_unsupported action={Action} A Kubernetes bundle supports up, down, start, stop, restart, ps and logs; use kubectl in the distro for the rest.", composer.Action.ToCommand());
             return 1;
     }
     Console.WriteLine(result.Output);
     return result.Succeeded ? 0 : 1;
+}
+
+async Task<int> KubernetesPodsAsync(Crosspose.Core.Kubernetes.KubernetesOrchestrator kubernetes, ComposeOptions composer)
+{
+    var pods = (await kubernetes.PodsAsync(composer.Directory!)).Where(p => p.MatchesWorkload(composer.Workload)).ToList();
+    if (pods.Count == 0)
+    {
+        logger.LogWarning("event=kubernetes.no_pods dir={Dir} workload={Workload} The cluster may be stopped or the release not installed; run up.", composer.Directory, composer.Workload ?? "");
+        Console.WriteLine("No pods found for this project.");
+        return 1;
+    }
+    if (composer.Action == ComposeAction.Ps)
+    {
+        Console.WriteLine(Crosspose.Core.Kubernetes.KubernetesPodStatus.FormatTable(pods, DateTimeOffset.Now));
+        return 0;
+    }
+    var tail = 300;
+    var tailIndex = composer.ExtraArgs.FindIndex(a => a is "--tail" or "-n" || a.StartsWith("--tail=", StringComparison.Ordinal));
+    if (tailIndex >= 0)
+    {
+        var raw = composer.ExtraArgs[tailIndex].StartsWith("--tail=", StringComparison.Ordinal) ? composer.ExtraArgs[tailIndex]["--tail=".Length..] : composer.ExtraArgs.ElementAtOrDefault(tailIndex + 1);
+        if (!int.TryParse(raw, out tail) || tail < 1)
+        {
+            Console.WriteLine($"--tail needs a positive number, got '{raw}'.");
+            return 1;
+        }
+    }
+    foreach (var pod in pods)
+    {
+        Console.WriteLine($"=== {pod.Name} ({pod.Status}) ===");
+        Console.WriteLine((await kubernetes.LogsAsync(composer.Directory!, pod.Name, tail)).TrimEnd());
+    }
+    return 0;
 }
 
 static bool LaunchedOutsideShell() => !CrossposeEnvironment.IsShellAvailable;
