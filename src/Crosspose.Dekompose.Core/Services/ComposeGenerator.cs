@@ -467,6 +467,8 @@ public sealed class ComposeGenerator
                 Environment = env,
                 Restart = "on-failure",
                 IsJob = string.Equals(kind, "Job", StringComparison.OrdinalIgnoreCase),
+                Command = ContainerCommand(container),
+                Args = ContainerArgs(container),
                 Healthcheck = TranslateProbe(GetMap(container, "livenessProbe") ?? GetMap(container, "readinessProbe"), os, portSeq, GetMap(container, "startupProbe")),
                 Resources = ResourcesFor(container, svcName, os)
             };
@@ -492,19 +494,6 @@ public sealed class ComposeGenerator
                 var svcName = BuildServiceName(serviceWorkloadKey, containerName, false);
                 var image = GetString(container, "image") ?? "unknown";
 
-                // Extract command and args so the init container runs its intended entrypoint,
-                // not the image's default CMD (e.g. the cp to populate the shared volume).
-                var cmdSeq = GetSequence(container, "command");
-                var argsSeq = GetSequence(container, "args");
-                var command = cmdSeq?.OfType<string>().ToList();
-                List<string>? args = null;
-                if (argsSeq is not null)
-                {
-                    // K8s args may be a sequence of strings or a multi-line scalar joined into one element.
-                    var rawArgs = argsSeq.OfType<string>().ToList();
-                    args = rawArgs.Count > 0 ? rawArgs : null;
-                }
-
                 var initService = new ComposeService
                 {
                     Name = svcName,
@@ -514,8 +503,8 @@ public sealed class ComposeGenerator
                     Restart = null, // omit restart key — "no" serialises to YAML bool false which podman rejects
                     IsJob = true,
                     IsInitContainer = true,
-                    Command = command,
-                    Args = args,
+                    Command = ContainerCommand(container),
+                    Args = ContainerArgs(container),
                     User = GetRunAsUserName(container),
                     Resources = ResourcesFor(container, svcName, os)
                 };
@@ -1613,6 +1602,13 @@ public sealed class ComposeGenerator
             }
         }
     }
+
+    // A container's command and args, so it runs its intended entrypoint rather than the image's default.
+    private static List<string>? ContainerCommand(Dictionary<string, object?> container) =>
+        GetSequence(container, "command")?.OfType<string>().ToList() is { Count: > 0 } command ? command : null;
+
+    private static List<string>? ContainerArgs(Dictionary<string, object?> container) =>
+        GetSequence(container, "args")?.OfType<string>().ToList() is { Count: > 0 } args ? args : null;
 
     private static object ServiceNetworks(string networkName, string serviceName, IReadOnlyDictionary<string, List<string>>? networkAliases)
     {
