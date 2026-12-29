@@ -176,7 +176,9 @@ The project name is `name`, so **Projects** shows the stack's status and **Down*
 started.
 
 From the command line, `crosspose deploy <bundle folder>` does the same, and `crosspose down --dir <bundle folder>`
-removes the stack.
+removes the stack. After starting a Linux stack, `deploy` waits until nothing is Created or starting (up to 15 minutes, or five
+minutes with no change; `--wait <minutes>` sets the limit, `--no-wait` skips it). It then lists each service that is not
+running, is unhealthy, or is a `crosspose.job` that exited non-zero, and exits 1 if there is any.
 
 ```yaml
 name: demo-stack            # project name

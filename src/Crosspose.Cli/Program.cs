@@ -684,6 +684,7 @@ async Task<int> DeployAsync(string[] opts)
     string? version = null;
     var newCopy = false;
     var noUp = false;
+    TimeSpan? wait = null;
     while (q.Count > 0)
     {
         var t = q.Dequeue();
@@ -693,6 +694,8 @@ async Task<int> DeployAsync(string[] opts)
             case "--version": version = q.Count > 0 ? q.Dequeue() : version; break;
             case "--new": newCopy = true; break;
             case "--no-up": noUp = true; break;
+            case "--no-wait": wait = TimeSpan.Zero; break;
+            case "--wait": wait = q.Count > 0 && double.TryParse(q.Dequeue(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var m) ? TimeSpan.FromMinutes(m) : wait; break;
             default:
                 if (source is null && !t.StartsWith("--")) source = t;
                 break;
@@ -702,6 +705,7 @@ async Task<int> DeployAsync(string[] opts)
     {
         Console.WriteLine("deploy requires a source path (zip file or directory).");
         Console.WriteLine("  crosspose deploy <bundle.zip> [--project <name>] [--version <v>] [--new]");
+        Console.WriteLine("  crosspose deploy <bundle folder> [--no-up] [--wait <minutes>] [--no-wait]");
         return 1;
     }
     var fullSource = Path.GetFullPath(source);
@@ -712,7 +716,7 @@ async Task<int> DeployAsync(string[] opts)
     }
     var replace = !newCopy;
     if (Directory.Exists(fullSource) && Crosspose.Core.Bundles.BundleManifest.Load(fullSource) is { } manifest)
-        return await DeployBundleAsync(manifest, version, noUp);
+        return await DeployBundleAsync(manifest, version, noUp, wait);
     if (string.IsNullOrWhiteSpace(project))
         project = DefinitionDeploymentService.ProjectNameFromBundle(fullSource);
     try
@@ -737,7 +741,7 @@ async Task<int> DeployAsync(string[] opts)
     }
 }
 
-async Task<int> DeployBundleAsync(Crosspose.Core.Bundles.BundleManifest manifest, string? version, bool noUp)
+async Task<int> DeployBundleAsync(Crosspose.Core.Bundles.BundleManifest manifest, string? version, bool noUp, TimeSpan? wait = null)
 {
     try
     {
@@ -772,9 +776,18 @@ async Task<int> DeployBundleAsync(Crosspose.Core.Bundles.BundleManifest manifest
             if (up != 0) return up;
         }
 
+        IReadOnlyList<ServiceProblem> problems = [];
+        if (wait != TimeSpan.Zero && Directory.GetFiles(target, "*.linux.yml").Length > 0)
+        {
+            Console.WriteLine("Waiting for every service to be running and healthy...");
+            problems = await ProjectHealth.WaitAsync(processRunner, manifest.Name, logger, wait);
+            foreach (var p in problems) Console.WriteLine($"  {p}");
+            if (problems.Count > 0) Console.WriteLine($"{problems.Count} service(s) did not come up. See why with: crosspose container logs <container> --tail 50");
+        }
+
         var hooks = await Crosspose.Core.Bundles.BundleRunner.RunPostUpAsync(manifest, env, hookRunner, logger);
         foreach (var h in hooks) Console.WriteLine($"{h.Name}: {(h.Succeeded ? "passed" : $"failed (exit {h.ExitCode})")}");
-        if (hooks.Count < manifest.Hooks.PostUp.Count || hooks.Any(h => !h.Succeeded)) return 1;
+        if (hooks.Count < manifest.Hooks.PostUp.Count || hooks.Any(h => !h.Succeeded) || problems.Count > 0) return 1;
         Console.WriteLine($"Stop it with: crosspose down --dir \"{target}\"");
         return 0;
     }
