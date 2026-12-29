@@ -42,9 +42,13 @@ public sealed class PodmanHealthcheckRunnerCheck : ICheckFix
         if (starting.Count == 0)
             return CheckResult.Success("All podman containers with healthchecks are past starting state.");
 
+        var due = await PodmanHealthcheckDue.FilterAsync(runner, starting, logger, cancellationToken).ConfigureAwait(false);
+        if (due.Count == 0)
+            return CheckResult.Success($"{starting.Count} container(s) are starting; their first healthcheck is not due yet.");
+
         // Run the healthcheck for each. The result tells us whether it passed this cycle.
         var failed = new List<string>();
-        foreach (var name in starting)
+        foreach (var name in due)
         {
             var hc = await wsl.ExecAsync(
                 ["-d", distro, "--", "podman", "healthcheck", "run", name],
@@ -62,7 +66,7 @@ public sealed class PodmanHealthcheckRunnerCheck : ICheckFix
         if (failed.Count > 0)
             return CheckResult.Failure($"Healthcheck failed for: {string.Join(", ", failed)}");
 
-        return CheckResult.Success($"Ran healthchecks for {starting.Count} container(s) — all passed.");
+        return CheckResult.Success($"Ran healthchecks for {due.Count} container(s) — all passed.");
     }
 
     public Task<FixResult> FixAsync(ProcessRunner runner, ILogger logger, CancellationToken cancellationToken)

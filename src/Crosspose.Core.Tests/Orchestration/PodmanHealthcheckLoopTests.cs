@@ -20,7 +20,9 @@ public class PodmanHealthcheckLoopTests
     {
         var script = PodmanHealthcheckLoop.StartScript;
 
-        Assert.StartsWith($"p=$(cat {PodmanHealthcheckLoop.PidFile}", script);
+        Assert.StartsWith($"o=$(cat {PodmanHealthcheckLoop.LegacyPidFile}", script);
+        Assert.Contains($"p=$(cat {PodmanHealthcheckLoop.PidFile}", script);
+        Assert.NotEqual(PodmanHealthcheckLoop.LegacyPidFile, PodmanHealthcheckLoop.PidFile);
         Assert.Contains("exit 0; fi", script);
         Assert.Contains("setsid nohup sh -c", script);
         Assert.Contains("</dev/null &", script);

@@ -693,7 +693,8 @@ public sealed class ComposeOrchestrator
 
                 if (startingResult.IsSuccess)
                 {
-                    foreach (var name in SplitNames(startingResult.StandardOutput))
+                    var due = await PodmanHealthcheckDue.FilterAsync(_processRunner, SplitNames(startingResult.StandardOutput).ToList(), _logger, cancellationToken).ConfigureAwait(false);
+                    foreach (var name in due)
                     {
                         _logger.LogDebug("Driving healthcheck for {Container}", name);
                         await wsl.ExecAsync(

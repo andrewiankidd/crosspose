@@ -10,16 +10,20 @@ namespace Crosspose.Core.Orchestration;
 /// </summary>
 public static class PodmanHealthcheckLoop
 {
-    public const string PidFile = "/run/crosspose-healthchecks.pid";
+    public const string PidFile = "/run/crosspose-healthchecks-v2.pid";
+    public const string LegacyPidFile = "/run/crosspose-healthchecks.pid";
     public const int IntervalSeconds = 10;
 
     public const string ProbeScript =
         "p=$(cat " + PidFile + " 2>/dev/null); if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then echo \"UP=$p\"; else echo DOWN; fi\n";
 
     // Healthy and unhealthy containers are re-run too, so a container that stops answering turns unhealthy for autoheal.
+    // Starting containers wait one interval first (PodmanHealthcheckDue).
     public static readonly string StartScript =
+        "o=$(cat " + LegacyPidFile + " 2>/dev/null); if [ -n \"$o\" ]; then kill \"$o\" 2>/dev/null; rm -f " + LegacyPidFile + "; fi\n" +
         "p=$(cat " + PidFile + " 2>/dev/null); if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then echo \"UP=$p\"; exit 0; fi\n" +
-        "setsid nohup sh -c 'while :; do for c in $(podman ps -q --filter health=starting --filter health=healthy --filter health=unhealthy); do podman healthcheck run \"$c\" >/dev/null 2>&1; done; sleep " + IntervalSeconds + "; done' >/dev/null 2>&1 </dev/null &\n" +
+        "setsid nohup sh -c 'while :; do for c in $(podman ps -q --filter health=healthy --filter health=unhealthy); do podman healthcheck run \"$c\" >/dev/null 2>&1; done; " +
+        "podman ps -q --filter health=starting | " + PodmanHealthcheckDue.RunDueFromStdin + "; sleep " + IntervalSeconds + "; done' >/dev/null 2>&1 </dev/null &\n" +
         "echo $! > " + PidFile + "\n" +
         "sleep 1; kill -0 \"$(cat " + PidFile + ")\" 2>/dev/null && echo \"UP=$(cat " + PidFile + ")\" || { echo DOWN; exit 1; }\n";
 

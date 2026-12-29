@@ -72,6 +72,8 @@ dekompose:
           value: Data Source={{INFRA[MSSQL].HOSTNAME}};Initial Catalog=local-dev-db;User ID=sa;Password={{INFRA[MSSQL].ENVIRONMENT[SA_PASSWORD]}};Encrypt=False
 ```
 
+The crosspose WSL distro has no systemd, so crosspose runs Linux healthchecks itself. Like Docker, it runs the first one only once the container has been up for its `interval` (30s when unset), so a probe never races the service it checks.
+
 See [configuration.md](configuration.md) for the full `dekompose.custom-rules` schema including `infra`, `secret-key-refs`, and placeholder syntax.
 
 ## How Crosspose uses these files
