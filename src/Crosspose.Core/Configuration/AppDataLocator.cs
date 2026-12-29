@@ -38,6 +38,9 @@ public static class AppDataLocator
     }
 
     public static string AppDataPath => AppDataRoot;
+
+    /// <summary>%APPDATA%\crosspose whatever the mode: for machine-wide state, such as the WSL distro, that must outlive a portable or bundle folder.</summary>
+    public static string UserDataPath => LegacyRoamingRoot;
     public static string LocalPath => LocalRoot;
     public static bool IsPortableMode => IsPortable;
 

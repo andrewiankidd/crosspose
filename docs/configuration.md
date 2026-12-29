@@ -53,6 +53,10 @@ compose:
     # Doctor's crosspose-wsl-instance check reports a sparse disk and its fix rewrites it non-sparse by
     # wsl --export/--import (no admin; needs free space about equal to the disk's data plus 2 GB).
     sparse-disk: false
+    # Folder Doctor imports a new distro into (its disk is <disk-dir>\<distro>\ext4.vhdx). Default %APPDATA%\crosspose\wsl,
+    # also in portable or bundle mode, so deleting or replacing an unzipped bundle never takes the distro with it.
+    # A distro already registered stays where WSL has it; Doctor warns when that is inside a portable or bundle folder.
+    disk-dir: '%APPDATA%\crosspose\wsl'
     # Compose provider podman runs in the distro: docker-compose (default) or podman-compose.
     # With docker-compose, Doctor installs the pinned official release (sha256-checked) to /usr/local/bin,
     # makes it podman's provider through a containers.conf.d drop-in, keeps the podman API socket running

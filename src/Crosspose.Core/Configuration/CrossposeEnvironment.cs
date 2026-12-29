@@ -75,6 +75,7 @@ public static class CrossposeEnvironment
     public static string WslUser => GetConfigValue(cfg => cfg.Compose.Wsl.User, DefaultWslUser);
     public static string WslPassword => GetConfigValue(cfg => cfg.Compose.Wsl.Password, DefaultWslPassword);
     public static bool WslSparseDisk => Configuration.Value.Compose.Wsl.SparseDisk ?? false;
+    public static string? WslDiskDir => string.IsNullOrWhiteSpace(Configuration.Value.Compose.Wsl.DiskDir) ? null : Environment.ExpandEnvironmentVariables(Configuration.Value.Compose.Wsl.DiskDir.Trim());
     public static bool WslUsesDockerCompose => !string.Equals(Configuration.Value.Compose.Wsl.ComposeProvider?.Trim(), "podman-compose", StringComparison.OrdinalIgnoreCase);
     public static string Path => Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
     public static bool HasCommandPrompt => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PROMPT"));

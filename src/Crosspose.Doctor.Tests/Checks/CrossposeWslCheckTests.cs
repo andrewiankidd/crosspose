@@ -47,6 +47,29 @@ public class CrossposeWslCheckTests
     }
 
     [Fact]
+    public void ResolveVhdxPath_UsesRegisteredFolder_ElseDiskRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wsl");
+        Assert.Equal(Path.Combine(root, "crosspose-data", "ext4.vhdx"), CrossposeWslCheck.ResolveVhdxPath(null, root, "crosspose-data"));
+        var registered = Path.Combine(Path.GetTempPath(), "elsewhere");
+        Assert.Equal(Path.Combine(registered, "ext4.vhdx"), CrossposeWslCheck.ResolveVhdxPath(registered, root, "crosspose-data"));
+    }
+
+    [Fact]
+    public void DiskRoot_IsNotThePortableFolder()
+    {
+        Assert.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), CrossposeWslCheck.DiskRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void IsInsideFolder_MatchesOnlyPathsUnderTheFolder()
+    {
+        var bundle = Path.Combine(Path.GetTempPath(), "bundle", ".crosspose");
+        Assert.True(CrossposeWslCheck.IsInsideFolder(Path.Combine(bundle, "wsl", "crosspose-data", "ext4.vhdx"), bundle));
+        Assert.False(CrossposeWslCheck.IsInsideFolder(Path.Combine(Path.GetTempPath(), "bundle", ".crosspose-other", "ext4.vhdx"), bundle));
+    }
+
+    [Fact]
     public void DiskMatchesSparseSetting_MissingVhdx_MatchesEitherSetting()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".vhdx");

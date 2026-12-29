@@ -64,6 +64,8 @@ public sealed class CrossposeWslCheck : ICheckFix
 
         var wantSparse = CrossposeEnvironment.WslSparseDisk;
         var vhdx = GetVhdxPath(targetDistro);
+        if (AppDataLocator.IsPortableMode && IsInsideFolder(vhdx, AppDataLocator.AppDataPath))
+            logger.LogWarning("event=doctor.crosspose_wsl.disk_in_portable_folder distro={Distro} vhdx={Vhdx} Deleting or replacing that folder deletes the distro; new imports go to {Root}.", targetDistro, vhdx, DiskRoot);
         if (!DiskMatchesSparseSetting(wantSparse, vhdx))
         {
             return CheckResult.Failure(wantSparse
@@ -145,8 +147,39 @@ public sealed class CrossposeWslCheck : ICheckFix
         return FixResult.Success($"Reimported WSL distro '{targetDistro}' with user '{user}'{(!wantSparse ? string.Empty : sparseApplied ? " (sparse disk)" : "; sparse could not be enabled")}.");
     }
 
+    /// <summary>Where a new distro is imported: compose.wsl.disk-dir, else %APPDATA%\crosspose\wsl, never a portable or bundle folder that may be deleted.</summary>
+    public static string DiskRoot => CrossposeEnvironment.WslDiskDir ?? Path.Combine(AppDataLocator.UserDataPath, "wsl");
+
     public static string GetVhdxPath(string distroName)
-        => Path.Combine(AppDataLocator.GetPreferredDirectory("wsl"), distroName, VhdxFileName);
+        => ResolveVhdxPath(RegisteredBasePath(distroName), DiskRoot, distroName);
+
+    /// <summary>The registered distro's own folder wins, so disks imported elsewhere by older versions keep working.</summary>
+    public static string ResolveVhdxPath(string? registeredBasePath, string diskRoot, string distroName)
+        => Path.Combine(string.IsNullOrWhiteSpace(registeredBasePath) ? Path.Combine(diskRoot, distroName) : registeredBasePath, VhdxFileName);
+
+    /// <summary>The folder WSL registered for the distro (HKCU Lxss BasePath), or null.</summary>
+    public static string? RegisteredBasePath(string distroName)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var lxss = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Lxss");
+        if (lxss is null) return null;
+        foreach (var id in lxss.GetSubKeyNames())
+        {
+            using var key = lxss.OpenSubKey(id);
+            if (!string.Equals(key?.GetValue("DistributionName") as string, distroName, StringComparison.OrdinalIgnoreCase)) continue;
+            var basePath = key?.GetValue("BasePath") as string;
+            return string.IsNullOrWhiteSpace(basePath) ? null : basePath.Replace(@"\\?\", string.Empty);
+        }
+        return null;
+    }
+
+    /// <summary>True when the disk sits inside a portable or bundle data folder, which deleting or replacing that folder would orphan.</summary>
+    public static bool IsInsideFolder(string vhdxPath, string folder)
+    {
+        var full = Path.GetFullPath(vhdxPath);
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static bool IsSparseFile(string path)
         => !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.SparseFile) != 0;
@@ -334,8 +367,7 @@ public sealed class CrossposeWslCheck : ICheckFix
 
     private static string PrepareTargetDirectory(string distroName)
     {
-        var rootBase = AppDataLocator.GetPreferredDirectory("wsl");
-        var targetRoot = Path.Combine(rootBase, distroName);
+        var targetRoot = Path.Combine(DiskRoot, distroName);
         if (Directory.Exists(targetRoot))
         {
             if (Directory.GetFileSystemEntries(targetRoot).Length > 0)

@@ -94,6 +94,10 @@ public sealed class ComposeWslConfiguration
     [YamlMember(Alias = "sparse-disk")]
     public bool? SparseDisk { get; set; }
 
+    /// <summary>Folder a new distro is imported into (its ext4.vhdx goes in &lt;disk-dir&gt;\&lt;distro&gt;); default %APPDATA%\crosspose\wsl, even in portable or bundle mode.</summary>
+    [YamlMember(Alias = "disk-dir")]
+    public string? DiskDir { get; set; }
+
     /// <summary>Compose provider podman uses in the distro: docker-compose (default) or podman-compose.</summary>
     [YamlMember(Alias = "compose-provider")]
     public string? ComposeProvider { get; set; }
